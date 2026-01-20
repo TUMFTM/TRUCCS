@@ -1,0 +1,476 @@
+# IMport necessary libraries
+import pandas as pd
+import math
+import gc
+import numpy as np
+from tqdm import tqdm
+from pyproj import Transformer
+from shapely.geometry import LineString, Point
+from shapely.ops import transform as shapely_transform
+import geopandas as gpd
+from .graphhopper_routing import GraphHopperRouter
+from typing import List, Dict, Any
+import os
+import sys
+import ast
+
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
+def routing_with_graphhopper_batch(
+        df,
+        router,
+        batch_size=2000,
+        n_workers=10,
+        output_file=None
+    ) -> pd.DataFrame:
+    """
+    Process all routes using GraphHopper batch routing in manageable batches
+    
+    Args:
+        df: DataFrame with origin and destination coordinates
+        graphhopper_url: GraphHopper server URL
+        routing_profile: Routing profile (e.g., 'cp_truck_40t')
+        n_workers: Number of parallel workers for routing (default 10)
+        batch_size: Number of routes to process per batch (default 2000)
+        output_file: Optional file path to save results incrementally
+    
+    Returns:
+        Updated DataFrame with route information
+    """
+    total_routes = len(df)
+    num_batches = math.ceil(total_routes / batch_size)
+    
+    print(f"Processing {total_routes} routes in {num_batches} batches of {batch_size}...")
+    
+    # Track if this is the first write (for CSV header)
+    first_write = True
+    
+    # Accumulate batch dataframes if no output file
+    accumulated_batches = [] if output_file is None else None
+    
+    # Process in batches
+    for batch_idx in range(num_batches):
+        start_idx = batch_idx * batch_size
+        end_idx = min((batch_idx + 1) * batch_size, total_routes)
+        
+        print(f"\n=== Batch {batch_idx + 1}/{num_batches} (routes {start_idx} to {end_idx-1}) ===")
+        
+        # Get batch subset
+        batch_df = df.iloc[start_idx:end_idx].copy()
+        
+        # Prepare origin-destination pairs for this batch
+        origins = list(zip(batch_df['origin_location_lon'].values, batch_df['origin_location_lat'].values))
+        destinations = list(zip(batch_df['destination_location_lon'].values, batch_df['destination_location_lat'].values))
+        
+        # Route batch with progress bar
+        print(f"Routing {len(origins)} OD pairs using GraphHopper with {n_workers} workers...")
+        n = len(origins)
+        
+        # Use router's batch method with progress tracking
+        with tqdm(total=n, desc=f"Routing batch {batch_idx + 1}/{num_batches}", unit="route") as pbar:
+            route_infos = router.route_batch(
+                origins, 
+                destinations, 
+                progress_callback=lambda x: pbar.update(x)
+            )
+
+        # Extract route information from results
+        route_points = []
+        route_distances = []
+        route_times = []
+        route_segments = []
+        edge_ids = []
+        road_environments = []
+        route_success = []
+        
+        for route_info in route_infos:
+            if route_info is None or 'error' in route_info:
+                # Route failed
+                route_points.append(None)
+                route_distances.append(None)
+                route_times.append(None)
+                edge_ids.append(None)
+                route_segments.append(None)
+                road_environments.append(None)
+                route_success.append(False)
+            else:
+                # Route succeeded - extract data
+                route_points.append(route_info.get('route_coordinates'))    # List of [lon, lat, elevation] pairs or None if encoded
+                route_distances.append(route_info.get('total_distance_m'))  # meters
+                route_times.append(route_info.get('total_time_ms'))         # milliseconds
+                edge_ids.append(route_info.get('edge_ids'))                 # List of edge IDs
+                road_environments.append(route_info.get('road_environment')) # [[from, to, env_type], ...]
+                
+                # Convert segment times from ms to seconds
+                segments = route_info.get('segments')
+                if segments is not None:
+                    segments_s = [[seg[0], seg[1], seg[2], seg[3] / 1000] for seg in segments]
+                    route_segments.append(segments_s)  # [[from, to, distance_m, time_s, elevation], ...]
+                else:
+                    route_segments.append(None)
+                
+                route_success.append(True)
+        
+        # Add route information to batch dataframe
+        batch_df['route_coordinates'] = route_points
+        batch_df['route_distance_m'] = route_distances
+        batch_df['route_time_ms'] = route_times
+        batch_df['edge_ids'] = edge_ids
+        batch_df['route_segments'] = route_segments
+        batch_df['road_environment'] = road_environments
+        batch_df['route_success'] = route_success
+
+        # Save batch to CSV if output file specified
+        if output_file:
+            mode = 'w' if first_write else 'a'
+            header = first_write
+            batch_df.to_csv(output_file, mode=mode, header=header, index=False)
+            print(f"Saved batch {batch_idx + 1}/{num_batches} to {output_file}")
+            first_write = False
+        else:
+            # Accumulate batch in memory
+            accumulated_batches.append(batch_df.copy())
+        
+        # Free memory
+        del batch_df
+        del route_infos
+        gc.collect()
+    
+    # If output file was used, read back the complete result
+    if output_file:
+        print(f"\nReading complete results from {output_file}...")
+        final_df = pd.read_csv(output_file)
+
+        # Parse route_coordinates if stored as strings (from CSV), handling NaN values
+        def safe_literal_eval(val):
+            if pd.isna(val) or val == '' or val == 'nan':
+                return None
+            try:
+                return ast.literal_eval(val)
+            except (ValueError, SyntaxError):
+                return None
+        
+        if final_df['route_coordinates'].dtype == 'object':
+            final_df['route_coordinates'] = final_df['route_coordinates'].apply(safe_literal_eval)
+        if final_df['route_segments'].dtype == 'object':
+            final_df['route_segments'] = final_df['route_segments'].apply(safe_literal_eval)
+        if 'edge_ids' in final_df.columns and final_df['edge_ids'].dtype == 'object':
+            final_df['edge_ids'] = final_df['edge_ids'].apply(safe_literal_eval)
+        if 'road_environment' in final_df.columns and final_df['road_environment'].dtype == 'object':
+            final_df['road_environment'] = final_df['road_environment'].apply(safe_literal_eval)
+
+        return final_df
+    else:
+        # Concatenate accumulated batches
+        print(f"\nConcatenating {len(accumulated_batches)} batches...")
+        final_df = pd.concat(accumulated_batches, ignore_index=True)
+        return final_df
+
+
+def routing_with_graphhopper_single(
+        origin_lon: float,
+        origin_lat: float,
+        destination_lon: float,
+        destination_lat: float,
+        router: GraphHopperRouter
+    ) -> Dict[str, Any]:
+    """
+    Process a single route using GraphHopper routing
+    
+    Args:
+        origin_lon: Origin longitude
+        origin_lat: Origin latitude
+        destination_lon: Destination longitude
+        destination_lat: Destination latitude
+        router: Initialized GraphHopperRouter instance
+        
+    Returns:
+        Dictionary with route information:
+        {
+            'route_coordinates': List of [lon, lat, elevation] or encoded string,
+            'total_distance_m': float,
+            'total_time_ms': float,
+            'segments': [[from, to, distance_m, time_s, elevation], ...],
+            'success': bool,
+            'error': str (if failed)
+        }
+    """
+    # Route single OD pair
+    route_info = router.route_single((origin_lon, origin_lat), (destination_lon, destination_lat))
+    
+    if route_info is None or 'error' in route_info:
+        # Route failed
+        return {
+            'route_coordinates': None,
+            'route_distance_m': None,
+            'route_time_ms': None,
+            'edge_ids': None,
+            'route_segments': None,
+            'road_environment': None,
+            'route_success': False
+        }
+    
+    # Route succeeded - extract and process data
+    segments = route_info.get('segments')
+    if segments is not None:
+        # Convert segment times from ms to seconds
+        segments_s = [[seg[0], seg[1], seg[2], seg[3] / 1000] for seg in segments]
+    else:
+        segments_s = None
+    
+    return {
+        'route_coordinates': route_info.get('route_coordinates'),
+        'route_distance_m': route_info.get('route_distance_m'),
+        'route_time_ms': route_info.get('route_time_ms'),
+        'edge_ids': route_info.get('edge_ids'),
+        'route_segments': segments_s,
+        'road_environment': route_info.get('road_environment'),
+        'route_success': True
+    }
+
+
+# def process_route_with_graphhopper_batch(routes_list: pd.DataFrame, transformer, transformer_reverse, params: Dict[str, Any]) -> List[List[Dict[str, Any]]]:
+#     """
+#     Process route segments from GraphHopper batch results into structured segment information
+    
+#     Args:
+#         routes_list: DataFrame with route information from routing_with_graphhopper_batch
+#         params: Configuration parameters
+        
+#     Returns:
+#         List of route segment lists. Each route is a list of segment dicts with:
+#         {
+#             'cum_time_in': float,   # Cumulative time at start (seconds)
+#             'cum_time_out': float,  # Cumulative time at end (seconds)
+#             'cum_dist_in': float,   # Cumulative distance at start (meters)
+#             'cum_dist_out': float   # Cumulative distance at end (meters)
+#             'stations': List[Dict]   # Charging stations mapped to this segment
+#         }
+#     """
+#     routes_info = []
+    
+#     for idx, row in routes_list.iterrows():
+#         if not row['route_success']:
+#             # Failed route - append empty list
+#             routes_info.append([])
+#             continue
+        
+#         segments = row['route_segments']
+#         coordinates = row['route_coordinates']
+        
+#         if segments is None or coordinates is None:
+#             routes_info.append([])
+#             continue
+        
+#         # Extract lon, lat for LineString (2D)
+#         coords_2d = [(coord[0], coord[1]) for coord in coordinates]
+#         line_4326 = LineString(coords_2d)
+        
+#         # Transform LineString to EPSG:3035 for accurate metric distances
+#         line_3035 = shapely_transform(transformer.transform, line_4326)
+        
+#         # Process segments with cumulative values
+#         route_segments_info = []
+#         cum_time = 0.0
+#         cum_dist = 0.0
+        
+#         for seg_idx, seg in enumerate(segments):
+#             # Segments from GraphHopper: [id_in, id_out, distance_m, time_s]
+#             id_in, id_out, distance_m, time_s = seg
+#             id_in, id_out = int(id_in), int(id_out)
+            
+#             # Use LineString interpolate to find points at cumulative distances
+#             # Clamp distances to line length to avoid errors
+#             total_length = line_3035.length
+#             dist_in_clamped = min(cum_dist, total_length)
+#             dist_out_clamped = min(cum_dist + distance_m, total_length)
+            
+#             # Interpolate points at these distances
+#             point_in = line_3035.interpolate(dist_in_clamped)
+#             point_out = line_3035.interpolate(dist_out_clamped)
+            
+#             # Transform back to EPSG:4326 to match with original coordinates
+#             lon_in, lat_in = transformer_reverse.transform(point_in.x, point_in.y)
+#             lon_out, lat_out = transformer_reverse.transform(point_out.x, point_out.y)
+            
+#             # Find closest coordinate points to get elevations
+#             def find_closest_coord(lon, lat):
+#                 min_dist = float('inf')
+#                 closest_idx = 0
+#                 for i, coord in enumerate(coordinates):
+#                     dist = (coord[0] - lon)**2 + (coord[1] - lat)**2
+#                     if dist < min_dist:
+#                         min_dist = dist
+#                         closest_idx = i
+#                 return closest_idx
+            
+#             idx_in = find_closest_coord(lon_in, lat_in)
+#             idx_out = find_closest_coord(lon_out, lat_out)
+            
+#             # Store as list for memory efficiency: [cum_time_in, cum_time_out, cum_dist_in, cum_dist_out]
+#             segment_info = [cum_time, cum_time + time_s, cum_dist, cum_dist + distance_m, []]
+            
+#             route_segments_info.append(segment_info)
+            
+#             # Update cumulative values
+#             cum_time += time_s
+#             cum_dist += distance_m
+        
+#         routes_info.append(route_segments_info)
+    
+#     return routes_info
+
+
+def process_route_with_graphhopper(
+        transformer,
+        transformer_reverse,
+        route_coordinates: List[List[float]], 
+        route_segments: List[List[float]],
+        road_environment: List[List[float]] = None,
+        params: Dict[str, Any] = None,
+        route_geometry_3035 = None
+    ) -> List[Dict[str, Any]]:
+    """
+    Process a single route's segments into structured segment information
+    
+    Args:
+        route_coordinates: List of [lon, lat, elevation] coordinate points
+        route_segments: List of segments [[id_in, id_out, distance_m, time_s], ...]
+        road_environment: Optional list of road environment details per segment
+        params: Optional configuration parameters (for compatibility)
+        route_geometry_3035: Optional pre-transformed LineString in EPSG:3035 (for performance)
+        
+    Returns:
+        List of segments, where each segment is a list:
+        [cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, lon_in, lat_in, lon_out, lat_out, stations]
+        Indices: 0=cum_time_in(s), 1=cum_time_out(s), 2=cum_dist_in(m), 3=cum_dist_out(m), 
+                 4=elevation_in(m), 5=elevation_out(m), 6=lon_in, 7=lat_in, 8=lon_out, 9=lat_out, 10=stations
+    """
+    if route_segments is None or route_coordinates is None:
+        return []
+    
+    # Build ferry lookup: determine which coordinate index ranges are ferries
+    # road_environment format: [[from_idx, to_idx, environment_type], ...]
+    ferry_ranges = []
+    if road_environment is not None:
+        for env_segment in road_environment:
+            if len(env_segment) >= 3 and env_segment[2] == "ferry":
+                ferry_ranges.append((int(env_segment[0]), int(env_segment[1])))
+    
+    # Helper function to check if a segment overlaps with any ferry range
+    def is_ferry_segment(id_in: int, id_out: int) -> bool:
+        """Check if segment [id_in, id_out) overlaps with any ferry range"""
+        for ferry_start, ferry_end in ferry_ranges:
+            # Check for any overlap: segment overlaps if id_in < ferry_end AND id_out > ferry_start
+            if id_in < ferry_end and id_out > ferry_start:
+                return True
+        return False
+    
+    # Always extract coords_2d for downstream use
+    coords_2d = [(coord[0], coord[1]) for coord in route_coordinates]
+    # Use pre-transformed geometry if provided, otherwise transform now using transformer
+    if route_geometry_3035 is not None:
+        line_3035 = route_geometry_3035
+    else:
+        # Transform all coordinates to EPSG:3035 using the provided transformer
+        coords_3035 = [transformer.transform(lon, lat) for lon, lat in coords_2d]
+        line_3035 = LineString(coords_3035)
+    # Pre-extract elevations for faster lookup
+    elevations = [coord[2] if len(coord) > 2 else 0.0 for coord in route_coordinates]
+    coords_array = np.array(coords_2d)
+    
+    # Helper function to find closest coordinate and get elevation (optimized with numpy)
+    def get_elevation_at_point(lon, lat):
+        dists = (coords_array[:, 0] - lon)**2 + (coords_array[:, 1] - lat)**2
+        closest_idx = np.argmin(dists)
+        return elevations[closest_idx]
+    
+    # Process segments with cumulative values
+    route_segments_info = []
+    cum_time = 0.0
+    cum_dist = 0.0
+    seg_idx = 0
+
+    for seg in route_segments:
+        # Segments: [id_in, id_out, distance_m, time_s]
+        id_in, id_out, distance_m, time_s = seg
+        id_in, id_out = int(id_in), int(id_out)
+        
+        # Set distance to 0.0 for ferry segments
+        if is_ferry_segment(id_in, id_out):
+            distance_m = 0.0
+        
+        # Use LineString interpolate to find points at cumulative distances
+        total_length = line_3035.length
+        dist_in_clamped = min(cum_dist, total_length)
+        dist_out_clamped = min(cum_dist + distance_m, total_length)
+        
+        # Interpolate points at these distances (in EPSG:3035)
+        point_in_3035 = line_3035.interpolate(dist_in_clamped)
+        point_out_3035 = line_3035.interpolate(dist_out_clamped)
+        
+        # Transform points back to EPSG:4326 using transformer (much faster than GeoDataFrame)
+        lon_in, lat_in = transformer_reverse.transform(point_in_3035.x, point_in_3035.y)
+        lon_out, lat_out = transformer_reverse.transform(point_out_3035.x, point_out_3035.y)
+        
+        # Get elevations at segment endpoints
+        elevation_in = get_elevation_at_point(lon_in, lat_in)
+        elevation_out = get_elevation_at_point(lon_out, lat_out)
+        
+        # Store as list for memory efficiency: [cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, lon_in, lat_in, lon_out, lat_out, stations]
+        segment_info = [seg_idx, cum_time, cum_time + time_s, cum_dist, cum_dist + distance_m, elevation_in, elevation_out, lon_in, lat_in, lon_out, lat_out, []]
+        
+        route_segments_info.append(segment_info)
+        
+        # Update cumulative values
+        cum_time += time_s
+        cum_dist += distance_m
+        seg_idx += 1
+    
+    return route_segments_info
+
+
+
+def map_cpo_to_segments(segments, stations):
+    """Map charging stations to route segments.
+    Segment format: [seg_idx, cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, lon_in, lat_in, lon_out, lat_out, stations]
+    Indices: 0=seg_idx, 1=cum_time_in, 2=cum_time_out, 3=cum_dist_in, 4=cum_dist_out, 5=elevation_in, 6=elevation_out, 7=lon_in, 8=lat_in, 9=lon_out, 10=lat_out, 11=stations
+    Station format (list): [id, lat, lon, dist_along_route, time_along_route_s, fraction_on_segment]
+    Indices: 0=id, 1=lat, 2=lon, 3=dist_along_route, 4=time_along_route_s, 5=fraction_on_segment
+    """
+    seg_idx = 0
+    n = len(segments)
+
+    for s in stations:
+        # Handle case where stations might be strings (from CSV parsing)
+        if isinstance(s, str):
+            try:
+                s = ast.literal_eval(s)
+            except (ValueError, SyntaxError):
+                continue  # Skip invalid station data
+        
+        d = s[3]  # dist_along_route
+
+        # Advance segment index monotonically (stations are sorted by distance)
+        while seg_idx < n and d > segments[seg_idx][4]:  # cum_dist_out
+            seg_idx += 1
+
+        if seg_idx == n:
+            continue  # station beyond route end
+
+        seg = segments[seg_idx]
+
+        if seg[3] <= d <= seg[4]:  # cum_dist_in <= d <= cum_dist_out
+            # fraction within segment
+            dist_span = seg[4] - seg[3]  # cum_dist_out - cum_dist_in
+            f = (d - seg[3]) / dist_span if dist_span > 0 else 0.0  # (d - cum_dist_in) / dist_span
+
+            # interpolate arrival time
+            time_span = seg[2] - seg[1]  # cum_time_out - cum_time_in
+            s[4] = seg[1] + f * time_span  # time_along_route_s = cum_time_in + f * time_span
+            # store mapping info
+            s[5] = f  # fraction_on_segment
+
+            # attach station to segment
+            seg[11].append(s)  # stations list
+    return segments
