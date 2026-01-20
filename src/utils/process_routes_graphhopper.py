@@ -4,10 +4,7 @@ import math
 import gc
 import numpy as np
 from tqdm import tqdm
-from pyproj import Transformer
 from shapely.geometry import LineString, Point
-from shapely.ops import transform as shapely_transform
-import geopandas as gpd
 from .graphhopper_routing import GraphHopperRouter
 from typing import List, Dict, Any
 import os

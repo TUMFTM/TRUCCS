@@ -2,44 +2,23 @@ import sys
 import os
 import numpy as np
 import math
-from dataclasses import dataclass, field
-from enum import Enum
-import random as rndm
-import json
 import yaml
-import pickle
-import networkx as nx
-import osmnx as ox
 import pandas as pd
 import geopandas as gpd
-from shapely import wkt
 from shapely.geometry import LineString, Point, Polygon, MultiPolygon, MultiPoint
 from shapely.ops import split, linemerge, transform, substring
 from pyproj import Transformer
-from scipy.spatial import cKDTree
-from sklearn.neighbors import KDTree
-from scipy.interpolate import PchipInterpolator, RegularGridInterpolator, griddata, LinearNDInterpolator
-from joblib import Parallel, delayed
 import argparse
-from functools import partial
 from tqdm import tqdm
 import gc
-import aiohttp
-from tqdm.asyncio import tqdm as tqdm_asyncio
-import asyncio
-import requests
 from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor, as_completed
-from multiprocessing import Pool, cpu_count
-
-# sys.path.append(os.path.abspath('..'))
-# sys.path.append('..')
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-
-pd.set_option('future.no_silent_downcasting', True)
-
 import matplotlib
 matplotlib.use("tkAgg")
 import matplotlib.pyplot as plt
+
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
+pd.set_option('future.no_silent_downcasting', True)
 
 from src.utils import utils
 from src.utils.enums import BETActivity, BETArrival, BETActivityGoal, BETDestination, BETReservationStrategy, BETIntelligence, ChargingContract, CPOBookingIntelligence, CPOEnergyManagementIntelligence, CPOIntelligence
@@ -95,6 +74,14 @@ def apply_world_area(df_global_population, params, transformer, transformer_reve
     # custom_model = params.get("graphhopper_custom_model", None)
     n_workers_routing = params.get("n_workers_routing", 10)
 
+    # Create the graphhopper router instance once
+    router = GraphHopperRouter(
+        base_url=graphhopper_url, 
+        profile=routing_profile,
+        timeout=5, 
+        max_workers=n_workers_routing
+    )
+
     # If the input CSV provided explicit coordinates, prefer them. Otherwise fall back to NUTS3 sampling.
     coord_cols_exist = any(c in df_truck_traffic.columns for c in [
         'origin_location_lon', 'origin_location_lat',
@@ -111,7 +98,8 @@ def apply_world_area(df_global_population, params, transformer, transformer_reve
             nuts3_road_grids = build_nuts3_road_grids(
                 gdf_nuts_filtered, graphhopper_url, profile=routing_profile, grid_size_m=grid_size_m,
                 cache_file=cache_file, n_workers=n_workers_routing,
-                transformer=transformer, transformer_reverse=transformer_reverse
+                transformer=transformer, transformer_reverse=transformer_reverse,
+                router=router
             )
             print("Filling missing coordinates from NUTS3 road grids...")
             if missing_origin:
@@ -140,7 +128,8 @@ def apply_world_area(df_global_population, params, transformer, transformer_reve
         nuts3_road_grids = build_nuts3_road_grids(
             gdf_nuts_filtered, graphhopper_url, profile=routing_profile, grid_size_m=grid_size_m,
             cache_file=cache_file, n_workers=n_workers_routing,
-            transformer=transformer, transformer_reverse=transformer_reverse
+            transformer=transformer, transformer_reverse=transformer_reverse,
+            router=router
         )
         print("Assigning random coordinates from road grid cells...")
         df_truck_traffic[["origin_location_lon", "origin_location_lat"]] = df_truck_traffic["origin_region"].apply(
@@ -402,7 +391,7 @@ def process_routes_with_graphhopper(params, df, area_poly, area_boundary, transf
         calc_points=True,
         elevation=params['enable_elevation_data'],
         details=None, 
-        timeout=60, 
+        timeout=50, 
         max_workers=n_workers
     )
     

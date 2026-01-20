@@ -1,41 +1,21 @@
-import sys
-import os
-import numpy as np
 import math
-from dataclasses import dataclass, field
-from enum import Enum
 import random as rndm
 import json
-import yaml
 import pickle
-import networkx as nx
-import osmnx as ox
-import pandas as pd
-import geopandas as gpd
-from shapely import wkt
 from shapely.geometry import LineString, Point, Polygon, MultiPolygon, MultiPoint
 from shapely.ops import split, linemerge, transform, substring
-from pyproj import Transformer
-from scipy.spatial import cKDTree
-from sklearn.neighbors import KDTree
-from scipy.interpolate import PchipInterpolator, RegularGridInterpolator, griddata, LinearNDInterpolator
-from joblib import Parallel, delayed
-import argparse
-from functools import partial
 from tqdm import tqdm
-import gc
-import aiohttp
-from tqdm.asyncio import tqdm as tqdm_asyncio
-import asyncio
 import requests
 from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor, as_completed
 from multiprocessing import Pool, cpu_count
-import matplotlib.pyplot as plt
-from matplotlib.patches import Polygon as MplPolygon
-from matplotlib.collections import PatchCollection
+import os
+import sys
+import ast
+
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 
-def build_nuts3_road_grids(gdf_nuts_filtered, graphhopper_url, profile='car', grid_size_m=1000, cache_file=None, n_workers=10, transformer=None, transformer_reverse=None):
+def build_nuts3_road_grids(gdf_nuts_filtered, graphhopper_url, profile='car', grid_size_m=1000, cache_file=None, n_workers=10, transformer=None, transformer_reverse=None, router=None):
     """
     Build road presence grids for all NUTS3 regions with caching.
     
@@ -49,7 +29,7 @@ def build_nuts3_road_grids(gdf_nuts_filtered, graphhopper_url, profile='car', gr
         try:
             with open(cache_file, 'rb') as f:
                 nuts3_road_grids = pickle.load(f)
-            print(f"✓ Loaded {len(nuts3_road_grids)} NUTS3 regions from cache")
+            print(f"Loaded {len(nuts3_road_grids)} NUTS3 regions from cache")
             return nuts3_road_grids
         except Exception as e:
             print(f"Cache load failed: {e}, rebuilding...")
@@ -66,7 +46,8 @@ def build_nuts3_road_grids(gdf_nuts_filtered, graphhopper_url, profile='car', gr
         
         road_cells = _build_road_grid_for_nuts3(
             geom, graphhopper_url, profile, grid_size_m,
-            transformer=transformer, transformer_reverse=transformer_reverse
+            transformer=transformer, transformer_reverse=transformer_reverse,
+            n_workers=n_workers, router=router
         )
         
         if len(road_cells) > 0:
@@ -76,7 +57,7 @@ def build_nuts3_road_grids(gdf_nuts_filtered, graphhopper_url, profile='car', gr
             }
         return nuts3_code, None
     
-    # Process regions in parallel using threads (avoids pickling issues)
+    # Process regions in parallel using threads
     with ThreadPoolExecutor(max_workers=n_workers) as executor:
         futures = {executor.submit(process_region, row): idx 
                    for idx, row in gdf_nuts_filtered.iterrows()}
@@ -102,82 +83,7 @@ def build_nuts3_road_grids(gdf_nuts_filtered, graphhopper_url, profile='car', gr
     return nuts3_road_grids
 
 
-def plot_nuts3_road_grid(nuts3_code, nuts3_road_grids, gdf_nuts_filtered, save_path=None):
-    """
-    Plot the road grid for a specific NUTS3 region. Must be called from main thread.
-    
-    Args:
-        nuts3_code: NUTS3 region code to plot
-        nuts3_road_grids: Dictionary from build_nuts3_road_grids()
-        gdf_nuts_filtered: GeoDataFrame with NUTS3 geometries
-        save_path: Optional path to save figure (if None, will display)
-    """
-    if nuts3_code not in nuts3_road_grids:
-        print(f"No road grid data found for {nuts3_code}")
-        return
-    
-    # Get region geometry
-    region_row = gdf_nuts_filtered[gdf_nuts_filtered['NUTS_ID'] == nuts3_code]
-    if len(region_row) == 0:
-        print(f"Region {nuts3_code} not found in GeoDataFrame")
-        return
-    
-    nuts3_geom = region_row.iloc[0]['geometry']
-    road_cells = nuts3_road_grids[nuts3_code]['cells']
-    
-    # For visualization purposes, we don't have candidate_cells stored,
-    # so we'll just show the road cells
-    fig, ax = plt.subplots(figsize=(12, 10))
-    
-    # Plot NUTS3 boundary
-    if isinstance(nuts3_geom, MultiPolygon):
-        for poly in nuts3_geom.geoms:
-            x, y = poly.exterior.xy
-            ax.plot(x, y, 'k-', linewidth=2, label='NUTS3 boundary' if poly == list(nuts3_geom.geoms)[0] else '')
-    elif isinstance(nuts3_geom, Polygon):
-        x, y = nuts3_geom.exterior.xy
-        ax.plot(x, y, 'k-', linewidth=2, label='NUTS3 boundary')
-    
-    # Plot road cells (green)
-    road_patches = []
-    for cell_geom in road_cells:
-        if isinstance(cell_geom, Polygon):
-            xy = list(cell_geom.exterior.coords)
-            road_patches.append(MplPolygon(xy, closed=True))
-        elif isinstance(cell_geom, MultiPolygon):
-            for poly in cell_geom.geoms:
-                xy = list(poly.exterior.coords)
-                road_patches.append(MplPolygon(xy, closed=True))
-    
-    if road_patches:
-        road_collection = PatchCollection(road_patches, facecolor='green', 
-                                         edgecolor='darkgreen', alpha=0.6, linewidth=0.5)
-        ax.add_collection(road_collection)
-    
-    ax.set_aspect('equal')
-    ax.set_xlabel('Longitude')
-    ax.set_ylabel('Latitude')
-    ax.set_title(f'Road Grid for {nuts3_code}\nRoad cells: {len(road_cells)}')
-    
-    # Create custom legend
-    from matplotlib.patches import Patch
-    legend_elements = [
-        Patch(facecolor='green', edgecolor='darkgreen', alpha=0.6, label='Cells with roads'),
-        plt.Line2D([0], [0], color='k', linewidth=2, label='NUTS3 boundary')
-    ]
-    ax.legend(handles=legend_elements, loc='best')
-    
-    plt.tight_layout()
-    
-    if save_path:
-        plt.savefig(save_path, dpi=150, bbox_inches='tight')
-        print(f"Plot saved to {save_path}")
-        plt.close()
-    else:
-        plt.show()
-
-
-def _build_road_grid_for_nuts3(nuts3_geom, graphhopper_url, profile='car', grid_size_m=1000, transformer=None, transformer_reverse=None):
+def _build_road_grid_for_nuts3(nuts3_geom, graphhopper_url, profile='car', grid_size_m=1000, transformer=None, transformer_reverse=None, n_workers=10, router=None):
     """
     Build a low-resolution grid marking which cells contain roads.
     
@@ -227,27 +133,39 @@ def _build_road_grid_for_nuts3(nuts3_geom, graphhopper_url, profile='car', grid_
         cell_geom_4326 = shapely_transform(transformer_reverse.transform, cell_geom_proj)
         candidate_cells_4326.append(cell_geom_4326)
     
-    # Test all candidates in parallel using async
+    # Test all candidates: prefer provided router (blocking requests-based),
+    # otherwise use the blocking requests-based tester.
     road_cells = []
     if len(candidate_cells_4326) > 0:
-        road_cells = asyncio.run(_test_cells_async(
-            candidate_cells_4326, graphhopper_url, profile
-        ))
+        if router is not None:
+            road_cells = _test_cells_with_router(
+                candidate_cells_4326, router, profile, max_workers=min(len(candidate_cells_4326), max(1, n_workers))
+            )
+        else:
+            road_cells = _test_cells_with_requests(
+                candidate_cells_4326, graphhopper_url, profile, max_workers=min(len(candidate_cells_4326), max(1, n_workers))
+            )
     
     return road_cells
 
 
-async def _test_cells_async(candidate_cells, graphhopper_url, profile, max_concurrent=50):
-    """Test multiple cells in parallel using async HTTP requests."""
-    async def test_single_cell(session, cell_geom):
+def _test_cells_with_requests(candidate_cells, graphhopper_url, profile, max_workers=10, timeout=2):
+    """Test cells using blocking `requests` calls in threads.
+
+    Returns list of cell geometries that contain roads according to SPT response.
+    """
+    session = requests.Session()
+    adapter = requests.adapters.HTTPAdapter(pool_connections=max_workers, pool_maxsize=max_workers * 2, max_retries=2)
+    session.mount('http://', adapter)
+    session.mount('https://', adapter)
+
+    def test_cell(cell_geom):
         try:
-            # Sample a random point within the cell geometry
             random_point = _get_random_point_in_geom(cell_geom, max_attempts=10)
             if random_point is None:
                 return None
-            
+
             lon, lat = random_point.x, random_point.y
-            
             url = f"{graphhopper_url}/spt"
             params = {
                 'profile': profile,
@@ -255,25 +173,75 @@ async def _test_cells_async(candidate_cells, graphhopper_url, profile, max_concu
                 'time_limit': '1',
                 'reverse_flow': 'false'
             }
-            
-            async with session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=2)) as response:
-                if response.status == 200:
-                    data = await response.json()
-                    if len(data.get('edges', [])) > 0 or len(data.get('vertices', [])) > 1:
-                        return cell_geom
+
+            resp = session.get(url, params=params, timeout=timeout)
+            if resp.status_code == 200:
+                try:
+                    data = resp.json()
+                except Exception:
+                    return None
+                if len(data.get('edges', [])) > 0 or len(data.get('vertices', [])) > 1:
+                    return cell_geom
             return None
-        except:
+        except Exception:
             return None
-    
-    # Process cells in batches to limit concurrent requests
-    road_cells = []
-    connector = aiohttp.TCPConnector(limit=max_concurrent, limit_per_host=max_concurrent)
-    async with aiohttp.ClientSession(connector=connector) as session:
-        tasks = [test_single_cell(session, cell) for cell in candidate_cells]
-        results = await asyncio.gather(*tasks)
-        road_cells = [cell for cell in results if cell is not None]
-    
-    return road_cells
+
+    results = []
+    with ThreadPoolExecutor(max_workers=max_workers) as ex:
+        futures = [ex.submit(test_cell, cell) for cell in candidate_cells]
+        for fut in as_completed(futures):
+            try:
+                r = fut.result()
+                if r is not None:
+                    results.append(r)
+            except Exception:
+                pass
+
+    try:
+        session.close()
+    except Exception:
+        pass
+
+    return results
+
+
+def _test_cells_with_router(candidate_cells, router, profile, max_workers=10):
+    """Test cells using a provided GraphHopperRouter (blocking requests.Session).
+
+    Returns list of cell geometries that contain roads according to SPT response.
+    """
+    def test_cell(cell_geom):
+        try:
+            random_point = _get_random_point_in_geom(cell_geom, max_attempts=10)
+            if random_point is None:
+                return None
+
+            # GraphHopperRouter.spt expects (lon, lat)
+            point = (random_point.x, random_point.y)
+            resp = router.spt(point, reverse=True, time_limit=1, columns="edge_id", profile=profile)
+            # GraphHopperRouter.spt returns a requests.Response object
+            try:
+                data = resp.json()
+            except Exception:
+                return None
+
+            if len(data.get('edges', [])) > 0 or len(data.get('vertices', [])) > 1:
+                return cell_geom
+            return None
+        except Exception:
+            return None
+
+    results = []
+    with ThreadPoolExecutor(max_workers=max_workers) as ex:
+        futures = [ex.submit(test_cell, cell) for cell in candidate_cells]
+        for fut in as_completed(futures):
+            try:
+                r = fut.result()
+                if r is not None:
+                    results.append(r)
+            except Exception:
+                pass
+    return results
 
 
 def assign_random_coordinate(nuts3_code, nuts3_geom_lookup, nuts3_road_grids=None):

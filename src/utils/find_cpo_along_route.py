@@ -1,11 +1,8 @@
-import requests
 import pandas as pd
 import geopandas as gpd
 from shapely.geometry import LineString, Point
-from pyproj import Transformer
 import csv
 import io
-import gc
 import sys
 import os
 

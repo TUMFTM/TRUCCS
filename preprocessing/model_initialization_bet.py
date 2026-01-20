@@ -3,46 +3,25 @@ import os
 import numpy as np
 import math
 import ast
-from dataclasses import dataclass, field
-from enum import Enum
-import random as rndm
 import json
-import re
 import yaml
-import pickle
-import networkx as nx
-import osmnx as ox
 import pandas as pd
 import geopandas as gpd
-from shapely import wkt
 from shapely.geometry import LineString, Point, Polygon, MultiPolygon, MultiPoint
 from shapely.ops import split, linemerge, transform, substring
-from shapely.prepared import prep
-from shapely.strtree import STRtree
-from collections import deque
 from pyproj import Transformer
-from scipy.spatial import cKDTree
-from sklearn.neighbors import KDTree
 from scipy.stats import norm, skewnorm, truncnorm
-from scipy.interpolate import PchipInterpolator, RegularGridInterpolator, griddata, LinearNDInterpolator
 from datetime import datetime, timedelta
-from joblib import Parallel, delayed
 import argparse
-from concurrent.futures import ProcessPoolExecutor
-from functools import partial
 from tqdm import tqdm
 import gc
-import aiohttp
-from tqdm.asyncio import tqdm as tqdm_asyncio
-import asyncio
-import requests
 from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor, as_completed
-from multiprocessing import Pool, cpu_count
 import pyarrow as pa
 import pyarrow.parquet as pq
+import matplotlib
+matplotlib.use("tkAgg")
+import matplotlib.pyplot as plt
 
-# sys.path.append(os.path.abspath('..'))
-# sys.path.append('..')
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from src.utils import utils
@@ -50,11 +29,6 @@ from src.utils.graphhopper_routing import GraphHopperRouter
 from src.utils.process_routes_graphhopper import routing_with_graphhopper_batch, process_route_with_graphhopper, map_cpo_to_segments
 from src.utils.find_cpo_along_route import find_charging_stations_along_route, build_station_map
 from src.utils.road_grid import build_nuts3_road_grids, assign_random_coordinate
-
-import matplotlib
-matplotlib.use("tkAgg")
-import matplotlib.pyplot as plt
-
 from src.utils.enums import ChargerType, StopType
 from src.utils.enums import BETActivity, BETArrival, BETActivityGoal, BETDestination, BETReservationStrategy, BETReservationChargerTypeFlexibility, BETIntelligence, ChargingContract, CPOBookingIntelligence, CPOEnergyManagementIntelligence, CPOIntelligence
 
@@ -193,10 +167,19 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
         nuts3_geom_lookup = gdf_nuts_filtered.set_index("NUTS_ID")["geometry"].to_dict()
         max_detour_time=params.get("cpo_max_detour_time", 120)
 
+        # Build NUTS3 road grids
+        nuts3_road_grids_router = GraphHopperRouter(
+            base_url=graphhopper_url, 
+            profile=routing_profile,
+            timeout=5, 
+            max_workers=n_workers
+        )
+
         nuts3_road_grids = build_nuts3_road_grids(
             gdf_nuts_filtered, graphhopper_url, profile=routing_profile, grid_size_m=grid_size_m,
             cache_file=cache_file, n_workers=n_workers,
-            transformer=transformer, transformer_reverse=transformer_reverse
+            transformer=transformer, transformer_reverse=transformer_reverse,
+            router=nuts3_road_grids_router
         )
         
         # Initialize GraphHopper router once
@@ -208,7 +191,7 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
             calc_points=True,
             elevation=params['enable_elevation_data'],
             details=['distance', 'time', 'edge_id', 'road_environment'],
-            timeout=30, 
+            timeout=50, 
             max_workers=n_workers
         )
         

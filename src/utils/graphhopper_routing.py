@@ -2,7 +2,6 @@ import requests
 from typing import Tuple, Dict, Any, List, Iterable, Optional, Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-
 class GraphHopperRouter:
     def __init__(
         self,

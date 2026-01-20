@@ -3,38 +3,21 @@ import os
 import numpy as np
 import math
 from dataclasses import dataclass, field
-from enum import Enum
 import random as rndm
-import json
 import yaml
-import pickle
-import networkx as nx
-import osmnx as ox
 import pandas as pd
 import geopandas as gpd
-from shapely import wkt
 from shapely.geometry import Point, LineString
-from shapely.ops import split
-from collections import deque
 from pyproj import Transformer
-from scipy.spatial import cKDTree
-from sklearn.neighbors import KDTree
-from scipy.stats import norm
-from scipy.interpolate import PchipInterpolator, RegularGridInterpolator, griddata, LinearNDInterpolator
 from datetime import datetime, timedelta
-from joblib import Parallel, delayed
 import argparse
-
-# sys.path.append(os.path.abspath('..'))
-# sys.path.append('..')
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-
-from src.utils import utils
-
 import matplotlib
 matplotlib.use("tkAgg")
 import matplotlib.pyplot as plt
 
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
+from src.utils import utils
 from src.utils.enums import BETActivity, BETArrival, BETActivityGoal, BETDestination, BETReservationStrategy, BETIntelligence, ChargingContract, CPOBookingIntelligence, CPOEnergyManagementIntelligence, CPOIntelligence
 
 
