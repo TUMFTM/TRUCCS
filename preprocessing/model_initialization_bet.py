@@ -38,6 +38,8 @@ import asyncio
 import requests
 from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor, as_completed
 from multiprocessing import Pool, cpu_count
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 # sys.path.append(os.path.abspath('..'))
 # sys.path.append('..')
@@ -189,130 +191,294 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
         grid_size_m = params.get("road_grid_size_m", 2000)
         cache_file = params.get("road_grid_cache", "data/road_network/road_raw/nuts3_road_grids.pkl")
         nuts3_geom_lookup = gdf_nuts_filtered.set_index("NUTS_ID")["geometry"].to_dict()
+        max_detour_time=params.get("cpo_max_detour_time", 120)
 
         nuts3_road_grids = build_nuts3_road_grids(
-            gdf_nuts_filtered, graphhopper_url, profile='car', grid_size_m=1000,
+            gdf_nuts_filtered, graphhopper_url, profile=routing_profile, grid_size_m=grid_size_m,
             cache_file=cache_file, n_workers=n_workers,
             transformer=transformer, transformer_reverse=transformer_reverse
         )
-        print("Assigning random coordinates from road grid cells...")
-        # Mask to check if new coordinates need to be assigned (check if dist_before_entry is 0.0 and dist_after_exit is 0.0)
-        mask_origin = df_truck_tours['dist_before_entry'].eq(0.0)
-        mask_destination = df_truck_tours['dist_after_exit'].eq(0.0)
-        print(f"Assigning random origin coordinates for {mask_origin.sum()} tours and destination coordinates for {mask_destination.sum()} tours...")
-
-        df_truck_tours.loc[
-            mask_origin, ["origin_location_lon", "origin_location_lat"]
-            ] = (
-                df_truck_tours.loc[mask_origin, "origin_region"]
-                .map(lambda nuts_region: assign_random_coordinate(
-                    nuts_region, nuts3_geom_lookup, nuts3_road_grids
-                    ))
-                    .tolist()
-            )
-        df_truck_tours.loc[
-            mask_destination, ["destination_location_lon", "destination_location_lat"]
-            ] = (
-                df_truck_tours.loc[mask_destination, "destination_region"]
-                .map(lambda nuts_region: assign_random_coordinate(
-                    nuts_region, nuts3_geom_lookup, nuts3_road_grids
-                    ))
-                    .tolist()
-            )
-
-
-        # Create a dataframe for origin and destination coordinates for routing
-        df_routing_coords = pd.DataFrame({
-            'tour_id': df_truck_tours.index,
-            'origin_location_lon': df_truck_tours['origin_location_lon'],
-            'origin_location_lat': df_truck_tours['origin_location_lat'],
-            'destination_location_lon': df_truck_tours['destination_location_lon'],
-            'destination_location_lat': df_truck_tours['destination_location_lat']
-        })
         
-        ## Initialize GraphHopper router
+        # Initialize GraphHopper router once
         graphhopper_router = GraphHopperRouter(
-                base_url=graphhopper_url, 
-                profile=routing_profile, 
-                points_encoded=False,
-                instructions=False, 
-                calc_points=True,
-                elevation=params['enable_elevation_data'],
-                details=['distance', 'time', 'edge_id', 'road_environment'],
-                timeout=30, 
-                max_workers=n_workers
-            )
-        # Calculate routes in batches
-        routes_list = routing_with_graphhopper_batch(
-            df=df_routing_coords,
-            router=graphhopper_router,
-            batch_size=batch_size,
-            n_workers=n_workers,
-            output_file=bet_initialization_route_processing_output_file
+            base_url=graphhopper_url, 
+            profile=routing_profile, 
+            points_encoded=False,
+            instructions=False, 
+            calc_points=True,
+            elevation=params['enable_elevation_data'],
+            details=['distance', 'time', 'edge_id', 'road_environment'],
+            timeout=30, 
+            max_workers=n_workers
         )
-
-        # Get not routable entries and remove them from the routes_list (use route_success column):
-        # Remove not routable entries from routes_list and df_truck_tours
-        routable_mask = routes_list['route_success']
-        df_truck_tours = df_truck_tours[routable_mask].reset_index(drop=True)
-        routes_list = routes_list[routable_mask].reset_index(drop=True)
         
-        # routes = routes_list['route_coordinates'].tolist()
-        # origin_locations = [route[0] for route in routes]
-        # destination_locations = [route[-1] for route in routes]
-        origin_locations = [(route[0][0], route[0][1]) for route in routes_list['route_coordinates']]
-        destination_locations = [(route[-1][0], route[-1][1]) for route in routes_list['route_coordinates']]
-        route_lengths_m = routes_list['route_distance_m'].tolist()
-        route_coordinates_list = routes_list['route_coordinates'].tolist()
-        # Adapt amount of BET
-        number_bet = len(routes_list)
+        # Build station map once if route processing is enabled
+        if bet_initialization_enable_route_processing:
+            station_reachability = build_station_map(
+                stations=df_charging_infrastructure.to_dict('records'), 
+                router=graphhopper_router,
+                time_limit=max_detour_time
+            )
+        
+        # Process in chunks to manage memory
+        chunk_size = params.get('bet_initialization_chunk_size', 5000)
+        total_tours = len(df_truck_tours)
+        n_chunks = (total_tours + chunk_size - 1) // chunk_size
+        
+        print(f"Processing {total_tours} tours in {n_chunks} chunks of size {chunk_size}...")
+        
+        # Initialize accumulators for results
+        # We'll store chunk results to disk to avoid high memory usage
+        temp_dir = params.get('bet_initialization_temp_dir', 'data/initialization/tmp_bet_chunks')
+        os.makedirs(temp_dir, exist_ok=True)
+        chunk_files = []
+        valid_tour_indices = []
+        
+        for chunk_idx in range(n_chunks):
+            start_idx = chunk_idx * chunk_size
+            end_idx = min((chunk_idx + 1) * chunk_size, total_tours)
+            print(f"\nProcessing chunk {chunk_idx + 1}/{n_chunks} (tours {start_idx} to {end_idx})...")
+            
+            # Get chunk and reset index for alignment
+            df_chunk = df_truck_tours.iloc[start_idx:end_idx].copy().reset_index(drop=True)
+            
+            print("Assigning random coordinates from road grid cells...")
+            # Mask to check if new coordinates need to be assigned
+            mask_origin = df_chunk['dist_before_entry'].eq(0.0)
+            mask_destination = df_chunk['dist_after_exit'].eq(0.0)
+            print(f"Assigning random origin coordinates for {mask_origin.sum()} tours and destination coordinates for {mask_destination.sum()} tours...")
 
-        # If route_preprocessing is enabled in the model parameters, process the route segments already here in preprocessing
-        # otherwise it will be done in the BET agent initialization step in the simulation
-        route_segments_with_stations_list = []
-        if bet_initialization_enable_route_processing:            
-            # Build station map
-            station_reachability = build_station_map(stations=df_charging_infrastructure.to_dict('records'), router=graphhopper_router)
+            df_chunk.loc[
+                mask_origin, ["origin_location_lon", "origin_location_lat"]
+            ] = (
+                df_chunk.loc[mask_origin, "origin_region"]
+                .map(lambda nuts_region: assign_random_coordinate(
+                    nuts_region, nuts3_geom_lookup, nuts3_road_grids
+                ))
+                .tolist()
+            )
+            df_chunk.loc[
+                mask_destination, ["destination_location_lon", "destination_location_lat"]
+            ] = (
+                df_chunk.loc[mask_destination, "destination_region"]
+                .map(lambda nuts_region: assign_random_coordinate(
+                    nuts_region, nuts3_geom_lookup, nuts3_road_grids
+                ))
+                .tolist()
+            )
 
-            # Preprocess route segments
-            print("Processing route segments with GraphHopper...")
-            for idx, route in routes_list.iterrows():
-                route_coordinates = [(coord[0], coord[1]) for coord in route['route_coordinates']]  # (lon, lat)
-                # Process route segments
-                print(f"Route {idx}: Processing route segments...")
-                route_segments = process_route_with_graphhopper(
-                    route_coordinates=route_coordinates,
-                    route_segments=route['route_segments'],
-                    params=params
-                )
+            # Create a dataframe for origin and destination coordinates for routing
+            df_routing_coords = pd.DataFrame({
+                'tour_id': df_chunk.index,
+                'origin_location_lon': df_chunk['origin_location_lon'],
+                'origin_location_lat': df_chunk['origin_location_lat'],
+                'destination_location_lon': df_chunk['destination_location_lon'],
+                'destination_location_lat': df_chunk['destination_location_lat']
+            })
+            
+            # Calculate routes in batches
+            routes_list_chunk = routing_with_graphhopper_batch(
+                df=df_routing_coords,
+                router=graphhopper_router,
+                batch_size=batch_size,
+                n_workers=n_workers,
+                output_file=None  # Don't save intermediate chunks
+            )
+
+            # Get not routable entries and remove them
+            routable_mask = routes_list_chunk['route_success']
+            df_chunk_valid = df_chunk[routable_mask].reset_index(drop=False)
+            routes_list_chunk_valid = routes_list_chunk[routable_mask].reset_index(drop=True)
+
+            # Store original indices for later filtering
+            valid_tour_indices.extend(df_chunk_valid['index'].tolist())
+            # df_chunk_valid = df_chunk_valid.drop(columns=['index'])
+            
+            # Extract routing results
+            chunk_origin_locations = [(route[0][0], route[0][1]) for route in routes_list_chunk_valid['route_coordinates']]
+            chunk_destination_locations = [(route[-1][0], route[-1][1]) for route in routes_list_chunk_valid['route_coordinates']]
+            chunk_route_lengths_m = routes_list_chunk_valid['route_distance_m'].tolist()
+            # chunk_route_coordinates_list = routes_list_chunk_valid['route_coordinates'].tolist()
+            
+            # Process route segments if enabled
+            if bet_initialization_enable_route_processing:
+                # Pre-transform all routes to EPSG:3035 in a vectorized batch (much faster)
+                print(f"Pre-transforming {len(routes_list_chunk_valid)} routes to EPSG:3035...")
+                route_linestrings_4326 = []
+                for coords in routes_list_chunk_valid['route_coordinates']:
+                    coords_2d = [(c[0], c[1]) for c in coords]
+                    route_linestrings_4326.append(LineString(coords_2d))
                 
-                # Find charging stations along the route
-                print(f"Route {idx}: Finding charging stations along the route...")
-                stations_along_route = find_charging_stations_along_route(
-                    route_segment_ids=route['seg_ids'],
-                    route_coordinates=route_coordinates,
-                    router=graphhopper_router,
-                    station_df=df_charging_infrastructure[['id','lon','lat']],
-                    station_reachability=station_reachability,
-                    max_detour_time=params.get("cpo_max_detour_time", 120)
-                )
+                # Batch transform using geopandas (vectorized)
+                gdf_routes = gpd.GeoDataFrame(geometry=route_linestrings_4326, crs="EPSG:4326").to_crs(epsg=3035)
+                routes_list_chunk_valid['route_geometry_3035'] = gdf_routes.geometry.tolist()
+                del gdf_routes
+                gc.collect()
+                print(f"Processing route segments with GraphHopper using {n_workers} workers...")
                 
-                # Mapping charging stations to route segments
-                print(f"Route {idx}: Mapping charging stations to route segments...")
-                # Convert DataFrame to list of lists: [id, lat, lon, power_kW, dist_along_route, time_along_route_s, segment_index, fraction_on_segment]
-                # Add placeholder values (0.0, -1, 0.0) for time_along_route_s, segment_index, fraction_on_segment (will be calculated)
-                stations_list = [
-                    [int(row['id']), float(row['lat']), float(row['lon']), float(row['dist_along_route']), 0.0, 0.0]
-                    for _, row in stations_along_route.iterrows()
+                # Prepare arguments for parallel processing
+                process_args = [
+                    (transformer, transformer_reverse, idx, routes_list_chunk_valid.iloc[idx], df_charging_infrastructure, params, graphhopper_router, station_reachability)
+                    for idx in range(len(routes_list_chunk_valid))
                 ]
-                route_segments_with_stations = map_cpo_to_segments(
-                    segments=route_segments,
-                    stations=stations_list
-                )
+                
+                # Process routes in parallel
+                with ProcessPoolExecutor(max_workers=n_workers) as executor:
+                    results = list(tqdm(
+                        executor.map(process_single_route, process_args),
+                        total=len(process_args),
+                        desc=f"Processing routes (chunk {chunk_idx + 1}/{n_chunks})"
+                    ))
+                
+                # Sort results by index and extract processed segments
+                results.sort(key=lambda x: x[0])
+                chunk_route_segments = [result[1] for result in results]
+            else:
+                chunk_route_segments = [routes_list_chunk_valid.at[idx, 'route_segments'] for idx in range(len(routes_list_chunk_valid))]
+            # Save minimal chunk results to disk (origin/destination coords, route length, route segments)
+            chunk_orig_indices = df_chunk_valid['index'].tolist()
+            chunk_df = pd.DataFrame({
+                'orig_index': chunk_orig_indices,
+                'origin_lon': [c[0] for c in chunk_origin_locations],
+                'origin_lat': [c[1] for c in chunk_origin_locations],
+                'dest_lon': [c[0] for c in chunk_destination_locations],
+                'dest_lat': [c[1] for c in chunk_destination_locations],
+                'route_length_m': chunk_route_lengths_m,
+                'route_segments_json': [json.dumps(s) for s in chunk_route_segments]
+            })
+            chunk_file = os.path.join(temp_dir, f'bet_chunk_{chunk_idx}.parquet')
+            chunk_df.to_parquet(chunk_file, index=False, compression='snappy')
+            chunk_files.append(chunk_file)
+            
+            # Clean up chunk data
+            del df_chunk, df_routing_coords, df_chunk_valid, routable_mask, routes_list_chunk, routes_list_chunk_valid, chunk_df, results, process_args
+            gc.collect()
+        
+        # Filter df_truck_tours to only valid (routable) tours
+        df_truck_tours = df_truck_tours.loc[valid_tour_indices].reset_index(drop=True)
+        number_bet = len(df_truck_tours)
+        print(f"\nCompleted processing all chunks. Total valid tours: {number_bet}")
 
-                route_segments_with_stations_list.append(route_segments_with_stations)
-        else:
-            route_segments_with_stations_list = [routes_list.at[idx, 'route_segments'] for idx in range(len(routes_list))]
+        # Build final df_bet_agents by streaming chunk files and writing to Parquet
+        output_file = params.get('bet_list', 'data/initialization/bet_list.parquet')
+        os.makedirs(os.path.dirname(output_file), exist_ok=True)
+
+        # mapping from original index to new (filtered) index
+        orig_to_new = {orig: new for new, orig in enumerate(valid_tour_indices)}
+
+        # Extract arrays/slices from filtered df_truck_tours for later use
+        payload = df_truck_tours['payload'].astype(float).to_numpy()
+        consumption_parametrization = df_truck_tours['consumption_parametrization'].astype(float).to_numpy()    # kWh/km
+        velocity_avg = df_truck_tours['velocity_avg'].astype(float).to_numpy()  # m/s
+        start_time = df_truck_tours['start_time'].tolist()
+        soc_initial = df_truck_tours['soc_initial'].tolist()
+        time_driving_initial = df_truck_tours['time_driving_initial'].tolist()
+        time_driving_total_initial = df_truck_tours['time_driving_total_initial'].tolist()
+        distance_before_entry = df_truck_tours['dist_before_entry'].tolist()
+        distance_after_exit = df_truck_tours['dist_after_exit'].tolist()
+        preferred_charger_type = params['preferred_charger_type']
+
+        parquet_writer = None
+        first_write = True
+        global_agent_counter = 0
+
+        for chunk_file in chunk_files:
+            cdf = pd.read_parquet(chunk_file)
+            n_rows = len(cdf)
+            positions = [orig_to_new[int(x)] for x in cdf['orig_index'].tolist()]
+
+            # Slices from filtered df_truck_tours for these positions
+            start_time_slice = [start_time[pos] for pos in positions]
+            payload_slice = [payload[pos] for pos in positions]
+            time_driving_initial_slice = [time_driving_initial[pos] for pos in positions]
+            time_driving_total_initial_slice = [time_driving_total_initial[pos] for pos in positions]
+            soc_initial_slice = [soc_initial[pos] for pos in positions]
+            velocity_avg_slice = [velocity_avg[pos] for pos in positions]
+
+            df_chunk_out = pd.DataFrame({
+                'agent_id': list(range(global_agent_counter, global_agent_counter + n_rows)),
+                'start_time': start_time_slice,
+                'origin_location': list(zip(cdf['origin_lon'].tolist(), cdf['origin_lat'].tolist())),
+                'destination_location': list(zip(cdf['dest_lon'].tolist(), cdf['dest_lat'].tolist())),
+                'distance_before_entry': [distance_before_entry[pos] for pos in positions],
+                'distance_after_exit': [distance_after_exit[pos] for pos in positions],
+                'route_segments': cdf['route_segments_json'].tolist(),
+                'distance_to_destination': cdf['route_length_m'].tolist(),
+                'total_day_driving_time': time_driving_total_initial_slice,
+                'time_driving': time_driving_initial_slice,
+                'soc': soc_initial_slice,
+                'velocity_avg': velocity_avg_slice,
+                'payload': payload_slice
+            })
+
+            # Add repeated/static fields
+            df_chunk_out['battery_properties'] = [[truck_params['battery_capacity'], truck_params['efficiency_charging'], cell_n_total, cell_n_parallel, cell_n_serial, Q_battery, U_battery_nominal, U_battery_min, U_battery_max, battery_params['cell_Q_nom'], battery_params['cell_U_nom'], battery_params['cell_U_min'], battery_params['cell_U_max'], C_rate_max_ccs, C_rate_max_mcs]] * n_rows
+            df_chunk_out['charging_curve'] = [json.dumps(battery_charging_curve.tolist()) for _ in range(n_rows)]
+            df_chunk_out['charging_power_max'] = [truck_params['charging_power_max']] * n_rows
+            df_chunk_out['mass'] = [truck_params['vehicle_mass_empty']] * n_rows
+            df_chunk_out['payload_max'] = [payload_max] * n_rows
+            df_chunk_out['electric_machine_map'] = [json.dumps(max_torque_array.tolist()) for _ in range(n_rows)]
+            df_chunk_out['efficiency_em'] = [truck_params['efficiency_em'] * truck_params['efficiency_gear']] * n_rows
+            df_chunk_out['power_em_max'] = [[truck_params['power_em_continuous'], truck_params['power_em_peak']]] * n_rows
+            df_chunk_out['power_aux_consumers'] = [truck_params['power_aux_consumers']] * n_rows
+            df_chunk_out['acceleration_distribution'] = [json.dumps(acceleration_distribution.tolist()) for _ in range(n_rows)]
+            df_chunk_out['battery_resistance_internal'] = [json.dumps(battery_r_int_curve.tolist()) for _ in range(n_rows)]
+            df_chunk_out['battery_charge_ocv'] = [json.dumps(battery_ocv_charge_curve.tolist()) for _ in range(n_rows)]
+            df_chunk_out['battery_discharge_ocv'] = [json.dumps(battery_ocv_discharge_curve.tolist()) for _ in range(n_rows)]
+            df_chunk_out['velocity_max'] = [truck_params['velocity_max']] * n_rows
+            df_chunk_out['height'] = [truck_params['vehicle_height']] * n_rows
+            df_chunk_out['width'] = [truck_params['vehicle_width']] * n_rows
+            df_chunk_out['length'] = [truck_params['vehicle_length']] * n_rows
+            df_chunk_out['c_w'] = [truck_params['c_w']] * n_rows
+            df_chunk_out['c_rr'] = [truck_params['c_rr']] * n_rows
+            df_chunk_out['rotational_mass_factor'] = [truck_params['rotational_mass_factor']] * n_rows
+            df_chunk_out['behaviour_intelligence'] = [params['truck_intelligence']] * n_rows
+            df_chunk_out['bet_reservation_strategy'] = [params['bet_reservation_strategy']] * n_rows
+            df_chunk_out['reservation_policy'] = [params['reservation_policy']] * n_rows
+            df_chunk_out['charging_contract'] = [params['charging_contract']] * n_rows
+            df_chunk_out['charger_plugging_time'] = [[params['charger_plugging_in_time'], params['charger_plugging_out_time']]] * n_rows
+            df_chunk_out['pausing_regulation'] = [[params['driving_time_max_day'] * 60 * 60, params['driving_time_max_without_break'] * 60 * 60, params['pausing_time_full'] * 60 * 60, params['pausing_time_split_first'] * 60 * 60, params['pausing_time_split_second'] * 60 * 60, params['overnight_time_break_min'] * 60 * 60]] * n_rows
+            df_chunk_out['time_of_day'] = [datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S")] * n_rows
+            df_chunk_out['activity'] = [params['initial_activity']] * n_rows
+            df_chunk_out['arrival'] = [-1] * n_rows
+            df_chunk_out['activity_goal'] = [params['initial_activity_goal']] * n_rows
+            df_chunk_out['traveled_distance'] = [0.0] * n_rows
+            df_chunk_out['time_to_goal'] = [0.0] * n_rows
+            df_chunk_out['time_parking'] = [0.0] * n_rows
+            df_chunk_out['time_charging'] = [0.0] * n_rows
+            df_chunk_out['time_queueing'] = [0.0] * n_rows
+            df_chunk_out['time_resting'] = [0.0] * n_rows
+            df_chunk_out['time_idling'] = [0.0] * n_rows
+            df_chunk_out['charging_power'] = [0.0] * n_rows
+            df_chunk_out['velocity'] = [0.0] * n_rows
+            df_chunk_out['consumption_parametrization'] = [consumption_parametrization[pos] for pos in positions]
+            df_chunk_out['eta'] = [0.0] * n_rows
+            df_chunk_out['soc_min'] = [params['soc_min']] * n_rows
+            df_chunk_out['soc_destination'] = [params['soc_destination']] * n_rows
+            df_chunk_out['soh'] = [params['soh_initial']] * n_rows
+            df_chunk_out['soc_goal'] = [params['soc_goal_charging']] * n_rows
+            df_chunk_out['charging_stats'] = [[preferred_charger_type, -1, -1, -1]] * n_rows
+            df_chunk_out['charge_price_accept'] = [params['charge_price_accept']] * n_rows
+            df_chunk_out['charging_break_duration_accept'] = [params['charging_break_duration_accept']] * n_rows
+            df_chunk_out['pausing_goal'] = [params['pausing_goal']] * n_rows
+            df_chunk_out['preferred_charger_type'] = [preferred_charger_type] * n_rows
+
+            # Write or append to Parquet
+            table = pa.Table.from_pandas(df_chunk_out)
+            if first_write:
+                parquet_writer = pq.ParquetWriter(output_file, table.schema, compression='snappy')
+                parquet_writer.write_table(table)
+                first_write = False
+            else:
+                parquet_writer.write_table(table)
+
+            global_agent_counter += n_rows
+            del cdf, df_chunk_out, table
+            gc.collect()
+
+        if parquet_writer is not None:
+            parquet_writer.close()
+        
     else:
         origin_locations = [(row['origin_location_lon'], row['origin_location_lat']) for _, row in df_truck_tours.iterrows()]
         destination_locations = [(row['destination_location_lon'], row['destination_location_lat']) for _, row in df_truck_tours.iterrows()]
@@ -320,108 +486,28 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
         route_coordinates_list = [None] * number_bet
 
 
-    payload = df_truck_tours['payload'].astype(float).to_numpy()
-    consumption_parametrization = df_truck_tours['consumption_parametrization'].astype(float).to_numpy()    # kWh/km
-    velocity_avg = df_truck_tours['velocity_avg'].astype(float).to_numpy()  # m/s
-    start_time = df_truck_tours['start_time'].tolist()  # df_truck_tours['start_time'].dt.time.tolist() #.astype(float).to_numpy()
-    soc_initial = df_truck_tours['soc_initial'].tolist()
-    time_driving_initial = df_truck_tours['time_driving_initial'].tolist()
-    time_driving_total_initial = df_truck_tours['time_driving_total_initial'].tolist()
-    distance_before_entry = df_truck_tours['dist_before_entry'].tolist()
-    distance_after_exit = df_truck_tours['dist_after_exit'].tolist()
-    preferred_charger_type = params['preferred_charger_type']
+    
 
     # Routes are already coordinate lists from GraphHopper - no need for node lookup
     # start_locations and goal_locations already set above from route coordinates
 
-    traveled_edge_proportions = [0.0] * number_bet
-    route_next_point_ids = [1] * number_bet
+    # traveled_edge_proportions = [0.0] * number_bet
+    # route_next_point_ids = [1] * number_bet
 
     # # Routes are coordinate points from GraphHopper
     # last_points = [route[0] if len(route) > 1 else None for route in routes]
     # next_points = [route[1] if len(route) > 1 else None for route in routes]
 
     print("Creating BET agent dataframe...")
-
-    df_bet_agents = pd.DataFrame({
-        "agent_id": range(number_bet),
-        "start_time": start_time,
-        "origin_location": origin_locations,
-        "destination_location": destination_locations,
-        "distance_before_entry": distance_before_entry,
-        "distance_after_exit": distance_after_exit,
-        "battery_properties": [[truck_params["battery_capacity"], truck_params["efficiency_charging"], cell_n_total, cell_n_parallel, cell_n_serial, Q_battery, U_battery_nominal, U_battery_min, U_battery_max, battery_params["cell_Q_nom"], battery_params["cell_U_nom"], battery_params["cell_U_min"], battery_params["cell_U_max"], C_rate_max_ccs, C_rate_max_mcs]] * number_bet,                       #float, [kWh]
-        "charging_curve": [json.dumps(battery_charging_curve.tolist()) for _ in range(number_bet)],
-        # "charging_curve_ccs": [json.dumps(battery_charging_curve_ccs.tolist()) for _ in range(number_bet)],                           #float
-        # "charging_curve_mcs": [json.dumps(battery_charging_curve_mcs.tolist()) for _ in range(number_bet)],
-        "charging_power_max": [truck_params['charging_power_max']] * number_bet,                       #float
-        "mass": [truck_params['vehicle_mass_empty']] * number_bet,                                               #float
-        "payload_max": [payload_max] * number_bet,                      #float, [kg]
-        "electric_machine_map": [json.dumps(max_torque_array.tolist()) for _ in range(number_bet)], #[1.2] * number_bet, #float
-        "efficiency_em": [truck_params['efficiency_em'] * truck_params['efficiency_gear']] * number_bet,                       #float
-        'power_em_max': [[truck_params['power_em_continuous'], truck_params['power_em_peak']]] * number_bet,
-        'power_aux_consumers': truck_params['power_aux_consumers'],  # in W
-        'acceleration_distribution': [json.dumps(acceleration_distribution.tolist()) for _ in range(number_bet)],
-        # "electric_machine_efficiency_map": [json.dumps(powertrain_efficiency.tolist()) for _ in range(number_bet)],              #[griddata(points=(em_rpm_map, em_trq_map), values=powertrain_efficiency, xi = xi, method='linear')] * number_bet,         #(em_rpm_map[:, 0], em_trq_map[:, 0], em_efficiency_map)] * number_bet,
-        # # "electric_machine_efficiency_map": [RegularGridInterpolator(em_rpm_map[:, 0], em_trq_map[:, 0], em_efficiency_map)] * number_bet,
-        "battery_resistance_internal": [json.dumps(battery_r_int_curve.tolist()) for _ in range(number_bet)],
-        "battery_charge_ocv": [json.dumps(battery_ocv_charge_curve.tolist()) for _ in range(number_bet)],
-        "battery_discharge_ocv": [json.dumps(battery_ocv_discharge_curve.tolist()) for _ in range(number_bet)],
-        "velocity_max": [truck_params["velocity_max"]] * number_bet,                                #float
-        "velocity_avg": velocity_avg,                                                               #float
-        # "velocity_avg": [params["velocity_avg"]] * number_bet,                                    #float
-        "height": [truck_params["vehicle_height"]] * number_bet,                                    #float
-        "width": [truck_params["vehicle_width"]] * number_bet,                                      #float
-        "length": [truck_params["vehicle_length"]] * number_bet,                                    #float
-        "c_w": [truck_params["c_w"]] * number_bet,                                                  #float
-        "c_rr": [truck_params["c_rr"]] * number_bet,                                                #float
-        "rotational_mass_factor": [truck_params["rotational_mass_factor"]] * number_bet,            #float
-        "behaviour_intelligence": [params["truck_intelligence"]] * number_bet,                      #[BETIntelligence.behaviour_rule_based_simple.name]       #= 'behaviour_rule_based'
-        "bet_reservation_strategy": [params['bet_reservation_strategy']] * number_bet,
-        "reservation_policy": [params['reservation_policy']] * number_bet,
-        "charging_contract": [params['charging_contract']] * number_bet,                            #str = 'NaN'
-        "charger_plugging_time": [[params['charger_plugging_in_time'], params['charger_plugging_out_time']]] * number_bet,
-        "pausing_regulation": [[params['driving_time_max_day'] * 60 * 60, params['driving_time_max_without_break'] * 60 * 60, params['pausing_time_full'] * 60 * 60, params['pausing_time_split_first'] * 60 * 60, params['pausing_time_split_second'] * 60 * 60, params['overnight_time_break_min'] * 60 * 60]] * number_bet,
-        "time_of_day": [datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S")] * number_bet,
-        "activity": [params['initial_activity']] * number_bet,
-        "arrival": [-1] * number_bet,                                                               # ID of CPO or parking where the BET arrived, -1 if not arrived
-        "activity_goal": [params['initial_activity_goal']] * number_bet,
-        # "current_location": origin_locations,                                                        # coordinates from GraphHopper route
-        # "network_state": [[orig, dest, last_, next_, route_id, prop] for orig, dest, last_, next_, route_id, prop in zip(start_locations, goal_locations, last_points, next_points, route_next_point_ids, traveled_edge_proportions)],
-        # "traveled_edge_proportion": traveled_edge_proportion,
-        "route_geometry": route_coordinates_list,                                      #list of (lon, lat) coordinates from GraphHopper
-        "route_segments": route_segments_with_stations_list,
-        # "route_edges": routes_edges,
-        "traveled_distance": [0.0] * number_bet,                                                    #float
-        "distance_to_destination": route_lengths_m,                                                   # in m  #df_truck_tours['route_length'].values,              # df_truck_tours['route_length'].tolist(),
-        "total_day_driving_time": time_driving_total_initial,
-        "time_driving": time_driving_initial,                                                       #float
-        "time_to_goal":  [0.0] * number_bet,                                                        #float  # in sec
-        "time_parking": [0.0] * number_bet,                                                         #float  # in sec
-        "time_charging": [0.0] * number_bet,                                                        #float  # in sec
-        "time_queueing": [0.0] * number_bet,                                                        #float  # in sec
-        "time_resting": [0.0] * number_bet,                                                         #float  # in sec
-        "time_idling": [0.0] * number_bet,                                                          #float  # in sec
-        "charging_power": [0.0] * number_bet,                                                       #float  # in kW
-        "velocity": [0.0] * number_bet,                                                             #float  # in m/s
-        "payload": payload,                                                                         #float  # in kg
-        "consumption_parametrization" : consumption_parametrization,                                #[truck_params['consumption_parametrization']] * number_bet,            # [kWh/km]
-        "eta": [0.0] * number_bet,                                                                  #float
-        "soc": soc_initial,                                                                         #float
-        "soc_min": [params['soc_min']] * number_bet,                                                # float
-        "soc_destination": [params['soc_destination']] * number_bet,                                # float
-        "soh": [params['soh_initial']] * number_bet,                                                # float
-        "soc_goal": [params['soc_goal_charging']] * number_bet,                                     # float
-        "charging_stats": [[preferred_charger_type, -1, -1, -1]] * number_bet,                      # [preferred charging type (0: ccs, 1: mcs, 2: lpc/overnight), id of cpo, id of charge point at cpo, current charging type (-1: none, 0: ccs, 1: mcs, 2: lpc/overnight)]
-        "charge_price_accept": [params['charge_price_accept']] * number_bet,                        # [ccs price, mcs price, lpc price, overnight price]  # in €/kWh
-        "charging_break_duration_accept": [params['charging_break_duration_accept']] * number_bet,  # [CCS, MCS, LPC/Overnight] # trasposed in sec
-        "pausing_goal": [params['pausing_goal']] * number_bet,                                      # float  # in sec
-        "preferred_charger_type": [preferred_charger_type] * number_bet,
-    })
-
-    df_bet_agents.to_csv(utils.find_free_filename("data/initialization/bet_list.csv"), index=False)
-
-    return df_bet_agents
+    # Final df_bet_agents has been written to Parquet in streaming mode above.
+    # Load into memory only if requested and small enough.
+    max_in_mem = params.get('max_bet_in_memory', 200000)
+    if number_bet <= max_in_mem:
+        df_bet_agents = pd.read_parquet(output_file)
+        return df_bet_agents
+    else:
+        print(f"Saved df_bet_agents to {output_file} ({number_bet} rows). Not loading into memory.")
+        return None
 
 
 def create_truck_population(df, df_payload_distribution, avg_velocity_bins, start_time_dist_df, params):    
@@ -852,7 +938,7 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
     for dist in df['distance_before_area_entry']:
         velocity_avg = df.iloc[idx_row]['avg_velocity']
         # Assume 9h allowed driving per day and 4.5h driving at once with a necessary break of 45min 
-        max_dist_per_day = velocity_avg * params['driving_time_max_day'] * 60 * 60
+        dist_drivable_without_break_day = velocity_avg * params['driving_time_max_day'] * 60 * 60
         dist_drivable_without_break = velocity_avg * params['driving_time_max_without_break'] * 60 * 60
         # consumption_parametrization_m = truck_params['consumption_parametrization'] / 1000  # kWh/m
         consumption_parametrization = consumption_parametrization_m[idx_row]
@@ -868,49 +954,67 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
         else:
             # Ignore the part of the route, wich needs to be driven on previous days
             # Assumption, that it gets fully recharged over night
-            while dist >= max_dist_per_day:
-                dist -= max_dist_per_day
-            
+            while dist >= dist_drivable_without_break_day:
+                dist -= dist_drivable_without_break_day
+
             # Calculate number of full pre-entry charge stops and pausing stops
+            # Assumption of full break of 45min and full recharge to soc_goal_charging_preprocess
             if dist_drivable_without_break < dist_drivable_without_charging_initial:
-                # Pausing break is the limiting factor
+                # Initial pausing break is the limiting factor
                 if dist >= dist_drivable_without_break:
                     # Driving time after the necessary on-route charging stop
                     time_driving_before_entry = (dist - dist_drivable_without_break) / velocity_avg
                     # Driving time of the full day
                     time_driving_total_before_entry = dist / velocity_avg
+                    # print(f"Driving time total before entry: {time_driving_total_before_entry/3600}, driving time before entry: {time_driving_before_entry/3600}.")
                     time_total_before_entry = time_driving_total_before_entry + pausing_time_full
                     # Assume always fully recharged within every break
                     local_soc_initial = soc_goal_charging_preprocess - ((dist - dist_drivable_without_break) * consumption_parametrization / battery_capacity)
 
-                elif dist < dist_drivable_without_break:
+                else:
                     time_driving_before_entry = dist / velocity_avg
                     time_driving_total_before_entry = time_driving_before_entry
                     time_total_before_entry = time_driving_before_entry
                     local_soc_initial = soc_initial - (dist * consumption_parametrization / battery_capacity)
 
             elif dist_drivable_without_break >= dist_drivable_without_charging_initial:
-                # Charging break is the limiting factor
-                if dist >= dist_drivable_without_charging_initial:
-                    delta_soc_before_entry = (dist * consumption_parametrization) / battery_capacity
-                    n_additional_charge_stops_before_entry = math.floor((delta_soc_before_entry - (soc_initial - soc_min_preprocess)) / (soc_goal_charging_preprocess - soc_min_preprocess))
-                    # Estimate distance covered using charging stops before entering simulation
-                    dist_pre_charging = dist_drivable_without_charging_initial + n_additional_charge_stops_before_entry * dist_drivable_without_charging_onroute
-
-                    # Calculate effective SOC at simulation start
-                    local_soc_initial = soc_goal_charging_preprocess - ((dist - dist_pre_charging) * consumption_parametrization / battery_capacity)
-                    
-                    # Assume fully included break of 45min
-                    time_driving_before_entry = (dist - dist_pre_charging) / velocity_avg
-                    time_driving_total_before_entry = dist / velocity_avg
-                    time_total_before_entry = time_driving_total_before_entry + pausing_time_full
-
-                elif dist < dist_drivable_without_charging_initial:
+                # Initial charging break is the limiting factor
+                if dist < dist_drivable_without_charging_initial:
                     time_driving_before_entry = dist / velocity_avg
                     time_driving_total_before_entry = time_driving_before_entry
                     time_total_before_entry = time_driving_before_entry
+                    # print(f"Driving time total before entry: {time_driving_total_before_entry/3600}, driving time before entry: {time_driving_before_entry/3600}.")
                     local_soc_initial = soc_initial - (dist * consumption_parametrization / battery_capacity)
+                
+                else:
+                    dist_remaining = dist - dist_drivable_without_charging_initial
+                    time_driving_before_entry = dist_drivable_without_charging_initial / velocity_avg
+                    time_driving_total_before_entry = time_driving_before_entry
+                    time_total_before_entry = time_driving_before_entry
+                    if dist_drivable_without_break >= dist_drivable_without_charging_onroute:
+                        # Charging is the limiting factor on-route
+                        dist_limiting = dist_drivable_without_charging_onroute
+                        # print(dist_drivable_without_break, dist_drivable_without_charging_onroute, consumption_parametrization, velocity_avg)
+                    else:
+                        # Pausing is the limiting factor on-route
+                        dist_limiting = dist_drivable_without_break
+                    # print(dist_remaining, dist_limiting)
+                    running_index = 0
+                    while True:
+                        if dist_remaining > dist_limiting: # and time_driving_total_before_entry <= dist_drivable_without_break_day: dist is already smaller than dist_drivable_without_break_day
+                            dist_remaining -= dist_limiting
+                            time_driving_before_entry = 0.0
+                            time_driving_total_before_entry += dist_limiting / velocity_avg
+                            time_total_before_entry += pausing_time_full + (dist_limiting / velocity_avg)
+                        else:
+                            time_driving_before_entry = dist_remaining / velocity_avg
+                            time_driving_total_before_entry += dist_remaining / velocity_avg
+                            time_total_before_entry += pausing_time_full + (dist_remaining / velocity_avg)
+                            break
+                    
+                    local_soc_initial = soc_goal_charging_preprocess - (dist_remaining * consumption_parametrization / battery_capacity)
 
+            
             time_driving_before_entry = round(time_driving_before_entry / delta_t) * delta_t
             time_driving_total_before_entry = round(time_driving_total_before_entry / delta_t) * delta_t
             time_total_before_entry = round(time_total_before_entry / delta_t) * delta_t
@@ -920,6 +1024,56 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
         idx_row += 1
     
     return pre_route_state
+
+
+def process_single_route(args):
+    """Process a single route with charging station mapping"""
+    transformer, transformer_reverse, idx, route, df_charging_infrastructure, params, graphhopper_router, station_reachability = args
+
+    try:
+        route_coordinates = [(coord[0], coord[1]) for coord in route['route_coordinates']]  # (lon, lat)
+        
+        # Get pre-transformed geometry if available
+        route_geometry_3035 = route.get('route_geometry_3035', None)
+        
+        # Process route segments
+        # print(f"Route {idx}: Processing route segments...")
+        route_segments = process_route_with_graphhopper(
+            transformer,
+            transformer_reverse,
+            route_coordinates=route_coordinates,
+            route_segments=route['route_segments'],
+            road_environment=route.get('road_environment'),
+            params=params,
+            route_geometry_3035=route_geometry_3035
+        )
+
+        # Find charging stations along the route
+        # print(f"Route {idx}: Finding charging stations along the route...")
+        stations_along_route = find_charging_stations_along_route(
+            route_edge_ids=route['edge_ids'],
+            route_coordinates=route_coordinates,
+            router=graphhopper_router,
+            station_df=df_charging_infrastructure[['id','lon','lat']],
+            station_reachability=station_reachability,
+            route_geometry_3035=route_geometry_3035
+        )
+        
+        # Mapping charging stations to route segments
+        # print(f"Route {idx}: Mapping charging stations to route segments...")
+        stations_list = [
+            [int(row['id']), float(row['lat']), float(row['lon']), float(row['dist_along_route']), 0.0, 0.0]
+            for _, row in stations_along_route.iterrows()
+        ]
+        route_segments_with_stations = map_cpo_to_segments(
+            segments=route_segments,
+            stations=stations_list
+        )
+        
+        return (idx, route_segments_with_stations)
+    except Exception as e:
+        print(f"Error processing route {idx}: {e}")
+        return (idx, route['route_segments'])
 
 
 def get_input_files(params, battery_params, transformer):
