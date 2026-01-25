@@ -85,7 +85,7 @@ def build_nuts3_road_grids(gdf_nuts_filtered, graphhopper_url, profile='car', gr
 
 def _build_road_grid_for_nuts3(nuts3_geom, graphhopper_url, profile='car', grid_size_m=1000, transformer=None, transformer_reverse=None, n_workers=10, router=None):
     """
-    Build a low-resolution grid marking which cells contain roads.
+    Build a low-resolution grid marking which cells contain roads than can be reached by the profile.
     
     Args:
         nuts3_geom: Shapely geometry for NUTS3 region (EPSG:4326)
@@ -219,7 +219,7 @@ def _test_cells_with_router(candidate_cells, router, profile, max_workers=10):
             # GraphHopperRouter.spt expects (lon, lat)
             point = (random_point.x, random_point.y)
             resp = router.spt(point, reverse=True, time_limit=1, columns="edge_id", profile=profile)
-            # GraphHopperRouter.spt returns a requests.Response object
+
             try:
                 data = resp.json()
             except Exception:

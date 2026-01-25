@@ -22,7 +22,7 @@ pd.set_option('future.no_silent_downcasting', True)
 
 from src.utils import utils
 from src.utils.enums import BETActivity, BETArrival, BETActivityGoal, BETDestination, BETReservationStrategy, BETIntelligence, ChargingContract, CPOBookingIntelligence, CPOEnergyManagementIntelligence, CPOIntelligence
-from utils.graphhopper_routing import GraphHopperRouter
+from src.utils.graphhopper_routing import GraphHopperRouter
 from src.utils.road_grid import build_nuts3_road_grids, assign_random_coordinate
 
 def apply_world_area(df_global_population, params, transformer, transformer_reverse, area_poly, gdf_nuts_filtered):

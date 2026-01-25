@@ -102,7 +102,7 @@ def routing_with_graphhopper_batch(
                 segments = route_info.get('segments')
                 if segments is not None:
                     segments_s = [[seg[0], seg[1], seg[2], seg[3] / 1000] for seg in segments]
-                    route_segments.append(segments_s)  # [[from, to, distance_m, time_s, elevation], ...]
+                    route_segments.append(segments_s)  # [[from, to, distance_m, time_s], ...]
                 else:
                     route_segments.append(None)
                 
@@ -128,10 +128,10 @@ def routing_with_graphhopper_batch(
             # Accumulate batch in memory
             accumulated_batches.append(batch_df.copy())
         
-        # Free memory
-        del batch_df
-        del route_infos
-        gc.collect()
+        # # Free memory
+        # del batch_df
+        # del route_infos
+        # gc.collect()
     
     # If output file was used, read back the complete result
     if output_file:
@@ -321,10 +321,11 @@ def routing_with_graphhopper_single(
 def process_route_with_graphhopper(
         transformer,
         transformer_reverse,
+        enable_elevation_data: bool,
         route_coordinates: List[List[float]], 
         route_segments: List[List[float]],
         road_environment: List[List[float]] = None,
-        params: Dict[str, Any] = None,
+        edge_ids: List[int] = None,
         route_geometry_3035 = None
     ) -> List[Dict[str, Any]]:
     """
@@ -334,8 +335,8 @@ def process_route_with_graphhopper(
         route_coordinates: List of [lon, lat, elevation] coordinate points
         route_segments: List of segments [[id_in, id_out, distance_m, time_s], ...]
         road_environment: Optional list of road environment details per segment
-        params: Optional configuration parameters (for compatibility)
         route_geometry_3035: Optional pre-transformed LineString in EPSG:3035 (for performance)
+        edge_ids: Optional list of edge IDs corresponding to route segments
         
     Returns:
         List of segments, where each segment is a list:
@@ -343,7 +344,7 @@ def process_route_with_graphhopper(
         Indices: 0=cum_time_in(s), 1=cum_time_out(s), 2=cum_dist_in(m), 3=cum_dist_out(m), 
                  4=elevation_in(m), 5=elevation_out(m), 6=lon_in, 7=lat_in, 8=lon_out, 9=lat_out, 10=stations
     """
-    if route_segments is None or route_coordinates is None:
+    if route_segments is None:
         return []
     
     # Build ferry lookup: determine which coordinate index ranges are ferries
@@ -363,22 +364,28 @@ def process_route_with_graphhopper(
                 return True
         return False
     
-    # Always extract coords_2d for downstream use
-    coords_2d = [(coord[0], coord[1]) for coord in route_coordinates]
-    # Use pre-transformed geometry if provided, otherwise transform now using transformer
-    if route_geometry_3035 is not None:
-        line_3035 = route_geometry_3035
-    else:
-        # Transform all coordinates to EPSG:3035 using the provided transformer
-        coords_3035 = [transformer.transform(lon, lat) for lon, lat in coords_2d]
-        line_3035 = LineString(coords_3035)
-    # Pre-extract elevations for faster lookup
-    elevations = [coord[2] if len(coord) > 2 else 0.0 for coord in route_coordinates]
-    coords_array = np.array(coords_2d)
-    
-    # Helper function to find closest coordinate and get elevation (optimized with numpy)
-    def get_elevation_at_point(lon, lat):
-        dists = (coords_array[:, 0] - lon)**2 + (coords_array[:, 1] - lat)**2
+    if enable_elevation_data:
+        # Always extract coords_2d for downstream use
+        coords_2d = [(coord[0], coord[1]) for coord in route_coordinates]
+        # Use pre-transformed geometry if provided, otherwise transform now using transformer
+        if route_geometry_3035 is not None:
+            line_3035 = route_geometry_3035
+            # extract coordinates already in EPSG:3035 from provided geometry
+            coords_3035 = list(line_3035.coords)
+        else:
+            # Transform all coordinates to EPSG:3035 using the provided transformer
+            coords_3035 = [transformer.transform(lon, lat) for lon, lat in coords_2d]
+            line_3035 = LineString(coords_3035)
+        # Pre-extract elevations for faster lookup
+        elevations = [coord[2] if len(coord) > 2 else 0.0 for coord in route_coordinates]
+
+        # Work in projected coordinates (meters) for nearest-neighbor distance
+        coords_3035_array = np.array(coords_3035)
+
+    # Helper function to find closest coordinate and get elevation (uses meters)
+    def get_elevation_at_point(x, y):
+        dists = (coords_3035_array[:, 0] - x)**2 + (coords_3035_array[:, 1] - y)**2
+        # dists = (coords_3035_array[last_idx:len(coords_3035_array)-1, 0] - x)**2 + (coords_3035_array[last_idx:len(coords_3035_array)-1, 1] - y)**2
         closest_idx = np.argmin(dists)
         return elevations[closest_idx]
     
@@ -392,30 +399,36 @@ def process_route_with_graphhopper(
         # Segments: [id_in, id_out, distance_m, time_s]
         id_in, id_out, distance_m, time_s = seg
         id_in, id_out = int(id_in), int(id_out)
+
+        seg_edge_id = edge_ids[seg_idx] if edge_ids is not None and seg_idx < len(edge_ids) else None
         
         # Set distance to 0.0 for ferry segments
         if is_ferry_segment(id_in, id_out):
             distance_m = 0.0
         
-        # Use LineString interpolate to find points at cumulative distances
-        total_length = line_3035.length
-        dist_in_clamped = min(cum_dist, total_length)
-        dist_out_clamped = min(cum_dist + distance_m, total_length)
+        if enable_elevation_data:
+            # Use LineString interpolate to find points at cumulative distances
+            total_length = line_3035.length
+            dist_in_clamped = min(cum_dist, total_length)
+            dist_out_clamped = min(cum_dist + distance_m, total_length)
+            # Interpolate points at these distances (in EPSG:3035)
+            point_in_3035 = line_3035.interpolate(dist_in_clamped)
+            point_out_3035 = line_3035.interpolate(dist_out_clamped)
+            # Get elevations at segment endpoints
+            elevation_in = get_elevation_at_point(point_in_3035.x, point_in_3035.y)
+            elevation_out = get_elevation_at_point(point_out_3035.x, point_out_3035.y)
+            # Transform points back to EPSG:4326 using transformer
+            # lon_in, lat_in = transformer_reverse.transform(point_in_3035.x, point_in_3035.y)
+            # lon_out, lat_out = transformer_reverse.transform(point_out_3035.x, point_out_3035.y)
+        else:
+            elevation_in = 0.0
+            elevation_out = 0.0
+            # Transform points back to EPSG:4326 using transformer
+            # lon_in, lat_in = transformer_reverse.transform(point_in_3035.x, point_in_3035.y)
+            # lon_out, lat_out = transformer_reverse.transform(point_out_3035.x, point_out_3035.y)
         
-        # Interpolate points at these distances (in EPSG:3035)
-        point_in_3035 = line_3035.interpolate(dist_in_clamped)
-        point_out_3035 = line_3035.interpolate(dist_out_clamped)
-        
-        # Transform points back to EPSG:4326 using transformer (much faster than GeoDataFrame)
-        lon_in, lat_in = transformer_reverse.transform(point_in_3035.x, point_in_3035.y)
-        lon_out, lat_out = transformer_reverse.transform(point_out_3035.x, point_out_3035.y)
-        
-        # Get elevations at segment endpoints
-        elevation_in = get_elevation_at_point(lon_in, lat_in)
-        elevation_out = get_elevation_at_point(lon_out, lat_out)
-        
-        # Store as list for memory efficiency: [cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, lon_in, lat_in, lon_out, lat_out, stations]
-        segment_info = [seg_idx, cum_time, cum_time + time_s, cum_dist, cum_dist + distance_m, elevation_in, elevation_out, lon_in, lat_in, lon_out, lat_out, []]
+        # Store as list for memory efficiency: [seg_idx, edge_id, cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, stations]
+        segment_info = [seg_idx, seg_edge_id, cum_time, cum_time + time_s, cum_dist, cum_dist + distance_m, elevation_in, elevation_out, []]
         
         route_segments_info.append(segment_info)
         
@@ -426,12 +439,59 @@ def process_route_with_graphhopper(
     
     return route_segments_info
 
+# def map_stations_to_segments(segments: Sequence[Sequence[Any]], stations: List[Any]):
+#     # build array of segment right-hand cumulative distances
+#     cum_out = np.array([seg[4] for seg in segments], dtype=float)  # cum_dist_out
+#     cum_in = np.array([seg[3] for seg in segments], dtype=float)   # cum_dist_in
+
+#     # ensure stations are numeric and sort by distance
+#     def get_d(st):
+#         d = st[3] if not isinstance(st, dict) else st.get('dist_along_route', None)
+#         return float(d) if d is not None else np.nan
+#     stations_sorted = sorted(stations, key=get_d)
+
+#     # prepare output copy of segments (shallow copy of lists)
+#     segs_out = [list(seg) for seg in segments]
+#     for i in range(len(segs_out)):
+#         if len(segs_out[i]) <= 11:
+#             segs_out[i] = segs_out[i] + [[]]  # ensure stations list exists
+
+#     # vectorized mapping using searchsorted
+#     dists = np.array([get_d(s) for s in stations_sorted], dtype=float)
+#     # index = first cum_out >= d  -> gives candidate segment
+#     idxs = np.searchsorted(cum_out, dists, side='right')
+#     # clamp indices to valid range
+#     idxs = np.clip(idxs, 0, len(segs_out)-1)
+
+#     for st, idx in zip(stations_sorted, idxs):
+#         d = get_d(st)
+#         seg = segs_out[idx]
+#         # check if d inside segment bounds, else skip or attach to nearest segment
+#         if seg[3] <= d <= seg[4]:
+#             span = seg[4] - seg[3]
+#             frac = (d - seg[3]) / span if span > 0 else 0.0
+#             time_span = seg[2] - seg[1]
+#             time_at = seg[1] + frac * time_span
+#             # create new station annotation (don't mutate original)
+#             if isinstance(st, dict):
+#                 new_st = dict(st)
+#                 new_st.update({'time_along_route_s': time_at, 'fraction_on_segment': frac})
+#             else:
+#                 new_st = list(st)
+#                 # ensure fields 4 and 5 exist
+#                 if len(new_st) <= 5:
+#                     new_st = new_st + [None] * (6 - len(new_st))
+#                 new_st[4] = time_at
+#                 new_st[5] = frac
+#             seg[11].append(new_st)
+
+#     return segs_out
 
 
-def map_cpo_to_segments(segments, stations):
+def map_stations_to_segments_old(segments, stations):
     """Map charging stations to route segments.
-    Segment format: [seg_idx, cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, lon_in, lat_in, lon_out, lat_out, stations]
-    Indices: 0=seg_idx, 1=cum_time_in, 2=cum_time_out, 3=cum_dist_in, 4=cum_dist_out, 5=elevation_in, 6=elevation_out, 7=lon_in, 8=lat_in, 9=lon_out, 10=lat_out, 11=stations
+    Segment format: [seg_idx, cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, lat_in, lon_in, lat_out, lon_out, stations]
+    Indices: 0=seg_idx, 1=cum_time_in, 2=cum_time_out, 3=cum_dist_in, 4=cum_dist_out, 5=elevation_in, 6=elevation_out, 7=lat_in, 8=lon_in, 9=lat_out, 10=lon_out, 11=stations
     Station format (list): [id, lat, lon, dist_along_route, time_along_route_s, fraction_on_segment]
     Indices: 0=id, 1=lat, 2=lon, 3=dist_along_route, 4=time_along_route_s, 5=fraction_on_segment
     """
@@ -470,4 +530,54 @@ def map_cpo_to_segments(segments, stations):
 
             # attach station to segment
             seg[11].append(s)  # stations list
+    return segments
+
+
+def map_stations_to_segments(segments, stations):
+    """Map charging stations to route segments.
+    Segment format: [seg_idx, edge_id, cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, stations]
+    Indices: 0=seg_idx, 1=edge_id, 2=cum_time_in, 3=cum_time_out, 4=cum_dist_in, 5=cum_dist_out, 6=elevation_in, 7=elevation_out, 8=stations
+    Station format (list): [id, lat, lon, dist_along_route, time_along_route_s, fraction_on_segment]
+    Indices: 0=id, 1=lat, 2=lon, 3=dist_along_route, 4=time_along_route_s, 5=fraction_on_segment
+    """
+    seg_idx = 0
+    n = len(segments)
+
+    if stations is None or n == 0:
+        return segments
+
+    dists_stations = np.array([s[3] for s in stations], dtype=float)
+    dist_seg_out = np.array([seg[5] for seg in segments], dtype=float)  # cum_dist_out
+
+    idxs = np.searchsorted(dist_seg_out, dists_stations, side='left')
+    idxs = np.clip(idxs, 0, n - 1)
+
+    for s in range(len(stations)):
+        d = stations[s][3]  # dist_along_route
+        seg_idx = idxs[s]
+
+        if seg_idx == n:
+            continue  # station beyond route end
+
+        seg = segments[seg_idx]
+        
+        if seg[4] <= d <= seg[5]:  # cum_dist_in <= d <= cum_dist_out
+            # fraction within segment
+            dist_span = seg[5] - seg[4]  # cum_dist_out - cum_dist_in
+            f = (d - seg[4]) / dist_span if dist_span > 0 else 0.0  # (d - cum_dist_in) / dist_span
+
+            # interpolate arrival time
+            time_span = seg[3] - seg[2]  # cum_time_out - cum_time_in
+            # compute time and fraction
+            time_at = float(seg[2] + f * time_span)
+            frac = float(f)
+
+            sid = int(stations[s][0])
+            lon = float(stations[s][1])
+            lat = float(stations[s][2])
+
+            st = [sid, lat, lon, d, time_at, frac]
+            # attach copied station to segment
+            seg[8].append(st)
+                
     return segments

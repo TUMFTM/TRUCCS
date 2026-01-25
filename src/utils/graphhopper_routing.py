@@ -156,7 +156,7 @@ class GraphHopperRouter:
 
     def spt(
         self,
-        point: Tuple[float, float],
+        point: Tuple[float, float], # (lon, lat) coordinates
         reverse: bool = True,
         time_limit: int = 300,
         columns: str = "edge_id",

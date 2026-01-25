@@ -12,6 +12,23 @@ from shapely.ops import split, linemerge, transform, substring
 from pyproj import Transformer
 from scipy.stats import norm, skewnorm, truncnorm
 from datetime import datetime, timedelta
+import time
+
+# simple tick helper to measure elapsed time between calls
+_last_tick_time = None
+def tick(msg=None):
+    """Return a short timing string showing elapsed time since last tick.
+    Call `tick()` once to initialize (returns 0 elapsed), then subsequent
+    calls return time since previous call and reset the timer.
+    """
+    global _last_tick_time
+    now = time.time()
+    if _last_tick_time is None:
+        _last_tick_time = now
+        return f"[0.000s] {msg or ''}"
+    elapsed = now - _last_tick_time
+    _last_tick_time = now
+    return f"[{elapsed:.3f}s] {msg or ''}"
 import argparse
 from tqdm import tqdm
 import gc
@@ -26,7 +43,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from src.utils import utils
 from src.utils.graphhopper_routing import GraphHopperRouter
-from src.utils.process_routes_graphhopper import routing_with_graphhopper_batch, process_route_with_graphhopper, map_cpo_to_segments
+from src.utils.process_routes_graphhopper import routing_with_graphhopper_batch, process_route_with_graphhopper, map_stations_to_segments
 from src.utils.find_cpo_along_route import find_charging_stations_along_route, build_station_map
 from src.utils.road_grid import build_nuts3_road_grids, assign_random_coordinate
 from src.utils.enums import ChargerType, StopType
@@ -151,7 +168,6 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
     # Use more workers for faster routing (adjust based on server capacity)
     n_workers = params.get('n_workers_routing', 10)  # Default to 10 parallel workers
     batch_size = params.get('routing_batch_size', 2000)  # Default batch size
-    bet_initialization_route_processing_output_file = params.get('bet_initialization_route_processing_output_file', None)
     bet_initialization_enable_routing = params.get('bet_initialization_enable_routing', True)
     bet_initialization_enable_route_processing = params.get('bet_initialization_enable_route_processing', True)
 
@@ -162,25 +178,8 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
         # GraphHopper and grid settings
         graphhopper_url = params.get("graphhopper_url", "http://localhost:8989")
         routing_profile = params.get('routing_profile', 'car')
-        grid_size_m = params.get("road_grid_size_m", 2000)
-        cache_file = params.get("road_grid_cache", "data/road_network/road_raw/nuts3_road_grids.pkl")
-        nuts3_geom_lookup = gdf_nuts_filtered.set_index("NUTS_ID")["geometry"].to_dict()
         max_detour_time=params.get("cpo_max_detour_time", 120)
-
-        # Build NUTS3 road grids
-        nuts3_road_grids_router = GraphHopperRouter(
-            base_url=graphhopper_url, 
-            profile=routing_profile,
-            timeout=5, 
-            max_workers=n_workers
-        )
-
-        nuts3_road_grids = build_nuts3_road_grids(
-            gdf_nuts_filtered, graphhopper_url, profile=routing_profile, grid_size_m=grid_size_m,
-            cache_file=cache_file, n_workers=n_workers,
-            transformer=transformer, transformer_reverse=transformer_reverse,
-            router=nuts3_road_grids_router
-        )
+        enable_elevation_data = params.get('enable_elevation_data', False)
         
         # Initialize GraphHopper router once
         graphhopper_router = GraphHopperRouter(
@@ -189,7 +188,7 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
             points_encoded=False,
             instructions=False, 
             calc_points=True,
-            elevation=params['enable_elevation_data'],
+            elevation=enable_elevation_data,
             details=['distance', 'time', 'edge_id', 'road_environment'],
             timeout=50, 
             max_workers=n_workers
@@ -202,54 +201,38 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
                 router=graphhopper_router,
                 time_limit=max_detour_time
             )
+            # Pre-transform station geometries to EPSG:3035 to avoid repeated transforms later
+            lon = df_charging_infrastructure['lon'].to_numpy(dtype=float)
+            lat = df_charging_infrastructure['lat'].to_numpy(dtype=float)
+            xs, ys = transformer.transform(lon, lat)
+            ids = df_charging_infrastructure['id'].to_numpy(dtype=int)
+
+            # Build a 2D float array: [id, lon, lat, x3035, y3035]
+            stations_np = np.column_stack((ids.astype(float), lon, lat, xs, ys))
+
         
         # Process in chunks to manage memory
-        chunk_size = params.get('bet_initialization_chunk_size', 5000)
+        # chunk_size = params.get('bet_initialization_chunk_size', 5000)
         total_tours = len(df_truck_tours)
-        n_chunks = (total_tours + chunk_size - 1) // chunk_size
+        n_chunks = (total_tours + batch_size - 1) // batch_size
         
-        print(f"Processing {total_tours} tours in {n_chunks} chunks of size {chunk_size}...")
+        print(f"Processing {total_tours} tours in {n_chunks} chunks of size {batch_size}...")
         
         # Initialize accumulators for results
-        # We'll store chunk results to disk to avoid high memory usage
+        # Store chunk results to disk to avoid high memory usage
         temp_dir = params.get('bet_initialization_temp_dir', 'data/initialization/tmp_bet_chunks')
         os.makedirs(temp_dir, exist_ok=True)
         chunk_files = []
         valid_tour_indices = []
         
         for chunk_idx in range(n_chunks):
-            start_idx = chunk_idx * chunk_size
-            end_idx = min((chunk_idx + 1) * chunk_size, total_tours)
+            start_idx = chunk_idx * batch_size
+            end_idx = min((chunk_idx + 1) * batch_size, total_tours)
             print(f"\nProcessing chunk {chunk_idx + 1}/{n_chunks} (tours {start_idx} to {end_idx})...")
             
             # Get chunk and reset index for alignment
             df_chunk = df_truck_tours.iloc[start_idx:end_idx].copy().reset_index(drop=True)
             
-            print("Assigning random coordinates from road grid cells...")
-            # Mask to check if new coordinates need to be assigned
-            mask_origin = df_chunk['dist_before_entry'].eq(0.0)
-            mask_destination = df_chunk['dist_after_exit'].eq(0.0)
-            print(f"Assigning random origin coordinates for {mask_origin.sum()} tours and destination coordinates for {mask_destination.sum()} tours...")
-
-            df_chunk.loc[
-                mask_origin, ["origin_location_lon", "origin_location_lat"]
-            ] = (
-                df_chunk.loc[mask_origin, "origin_region"]
-                .map(lambda nuts_region: assign_random_coordinate(
-                    nuts_region, nuts3_geom_lookup, nuts3_road_grids
-                ))
-                .tolist()
-            )
-            df_chunk.loc[
-                mask_destination, ["destination_location_lon", "destination_location_lat"]
-            ] = (
-                df_chunk.loc[mask_destination, "destination_region"]
-                .map(lambda nuts_region: assign_random_coordinate(
-                    nuts_region, nuts3_geom_lookup, nuts3_road_grids
-                ))
-                .tolist()
-            )
-
             # Create a dataframe for origin and destination coordinates for routing
             df_routing_coords = pd.DataFrame({
                 'tour_id': df_chunk.index,
@@ -282,7 +265,6 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
             chunk_destination_locations = [(route[-1][0], route[-1][1]) for route in routes_list_chunk_valid['route_coordinates']]
             chunk_route_lengths_m = routes_list_chunk_valid['route_distance_m'].tolist()
             # chunk_route_coordinates_list = routes_list_chunk_valid['route_coordinates'].tolist()
-            
             # Process route segments if enabled
             if bet_initialization_enable_route_processing:
                 # Pre-transform all routes to EPSG:3035 in a vectorized batch (much faster)
@@ -295,17 +277,23 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
                 # Batch transform using geopandas (vectorized)
                 gdf_routes = gpd.GeoDataFrame(geometry=route_linestrings_4326, crs="EPSG:4326").to_crs(epsg=3035)
                 routes_list_chunk_valid['route_geometry_3035'] = gdf_routes.geometry.tolist()
-                del gdf_routes
-                gc.collect()
                 print(f"Processing route segments with GraphHopper using {n_workers} workers...")
                 
-                # Prepare arguments for parallel processing
+                # Prepare arguments for parallel processing: pass required objects per task (no initializer)
                 process_args = [
-                    (transformer, transformer_reverse, idx, routes_list_chunk_valid.iloc[idx], df_charging_infrastructure, params, graphhopper_router, station_reachability)
+                    (
+                        transformer,
+                        transformer_reverse,
+                        idx,
+                        routes_list_chunk_valid.iloc[idx].to_dict(),
+                        stations_np,
+                        enable_elevation_data,
+                        station_reachability
+                    )
                     for idx in range(len(routes_list_chunk_valid))
                 ]
-                
-                # Process routes in parallel
+
+                # Process routes in parallel without initializer (objects passed per task)
                 with ProcessPoolExecutor(max_workers=n_workers) as executor:
                     results = list(tqdm(
                         executor.map(process_single_route, process_args),
@@ -334,7 +322,7 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
             chunk_files.append(chunk_file)
             
             # Clean up chunk data
-            del df_chunk, df_routing_coords, df_chunk_valid, routable_mask, routes_list_chunk, routes_list_chunk_valid, chunk_df, results, process_args
+            del gdf_routes, df_chunk, df_routing_coords, df_chunk_valid, routable_mask, routes_list_chunk, routes_list_chunk_valid, chunk_df, results, process_args
             gc.collect()
         
         # Filter df_truck_tours to only valid (routable) tours
@@ -566,8 +554,8 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
     velocity_avg = [entry[5] for entry in pre_route_stats]  # m/s
 
     # Sample start times from empirical distribution (per-second resolution)
-    start_time_simulation = datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S")
-    start_time_earliest = datetime.strptime(params['start_time_earliest'], "%Y-%m-%d %H:%M:%S")
+    # start_time_simulation = datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S")
+    start_time_earliest = datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S")
     # start_time_latest = datetime.strptime(params['start_time_latest'], "%Y-%m-%d %H:%M:%S")
 
     # Load empirical distribution file (two columns: hour, probability)
@@ -1011,47 +999,68 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
 
 def process_single_route(args):
     """Process a single route with charging station mapping"""
-    transformer, transformer_reverse, idx, route, df_charging_infrastructure, params, graphhopper_router, station_reachability = args
+    transformer, transformer_reverse, idx, route, stations_np, enable_elevation_data, station_reachability = args
 
     try:
-        route_coordinates = [(coord[0], coord[1]) for coord in route['route_coordinates']]  # (lon, lat)
+        # route may be a pandas Series or a dict depending on how it's passed; handle both
+        if isinstance(route, dict):
+            route_dict = route
+        else:
+            try:
+                route_dict = route.to_dict()
+            except Exception:
+                route_dict = dict(route)
         
         # Get pre-transformed geometry if available
-        route_geometry_3035 = route.get('route_geometry_3035', None)
-        
+        route_geometry_3035 = route_dict.get('route_geometry_3035', None)
+        # Track timing for this route
+        # print(tick(f"Start route {idx} with {len(route_coordinates)} coordinates"))
         # Process route segments
-        # print(f"Route {idx}: Processing route segments...")
+        # Outout: route_segments = [seg_idx, edge_id, cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, stations]
         route_segments = process_route_with_graphhopper(
             transformer,
             transformer_reverse,
-            route_coordinates=route_coordinates,
-            route_segments=route['route_segments'],
-            road_environment=route.get('road_environment'),
-            params=params,
+            enable_elevation_data,
+            route_coordinates=route_dict['route_coordinates'],
+            route_segments=route_dict['route_segments'],
+            road_environment=route_dict.get('road_environment'),
+            edge_ids=route_dict.get('edge_ids'),
             route_geometry_3035=route_geometry_3035
         )
 
+        # print(tick(f"Finished route processing {idx}"))
+        # print(tick(f"Start charging station search {idx}"))
         # Find charging stations along the route
-        # print(f"Route {idx}: Finding charging stations along the route...")
         stations_along_route = find_charging_stations_along_route(
-            route_edge_ids=route['edge_ids'],
-            route_coordinates=route_coordinates,
-            router=graphhopper_router,
-            station_df=df_charging_infrastructure[['id','lon','lat']],
+            route_edge_ids=route_dict.get('edge_ids'),
+            route_coordinates=route_dict['route_coordinates'],
+            stations_np=stations_np,
             station_reachability=station_reachability,
             route_geometry_3035=route_geometry_3035
         )
-        
+        # print(tick(f"Finished charging station search {idx}"))
+        # print(tick(f"Start charging station mapping initialization {idx}"))
+        # Map charging stations to route segments
+        route_segments_with_stations = map_stations_to_segments(
+            segments=route_segments,
+            stations=stations_along_route
+        )
+
         # Mapping charging stations to route segments
         # print(f"Route {idx}: Mapping charging stations to route segments...")
-        stations_list = [
-            [int(row['id']), float(row['lat']), float(row['lon']), float(row['dist_along_route']), 0.0, 0.0]
-            for _, row in stations_along_route.iterrows()
-        ]
-        route_segments_with_stations = map_cpo_to_segments(
-            segments=route_segments,
-            stations=stations_list
-        )
+        # stations_list = [
+        #     [int(row['id']), float(row['lat']), float(row['lon']), float(row['dist_along_route']), 0.0, 0.0]
+        #     for _, row in stations_along_route.iterrows()
+        # ]
+        # print(tick(f"Finished charging station mapping initialization {idx}"))
+        # print(tick(f"Start charging station mapping {idx}"))
+        
+        # print(f"Route {idx}: Route segments: {route_segments_with_stations}")
+        # print(tick(f"Finished charging station mapping {idx}"))
+        # del route_coordinates
+        # del route_segments
+        # del stations_along_route
+        # gc.collect()
         
         return (idx, route_segments_with_stations)
     except Exception as e:
