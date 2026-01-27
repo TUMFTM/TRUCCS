@@ -339,7 +339,7 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
 
     # Extract arrays/slices from filtered df_truck_tours for later use
     payload = df_truck_tours['payload'].astype(float).to_numpy()
-    consumption_parametrization = df_truck_tours['consumption_parametrization'].astype(float).to_numpy()    # kWh/km
+    consumption_parametrization = df_truck_tours['consumption_parametrization'].to_numpy()    # kWh/km
     velocity_avg = df_truck_tours['velocity_avg'].astype(float).to_numpy()  # m/s
     start_time = df_truck_tours['start_time'].tolist()
     soc_initial = df_truck_tours['soc_initial'].tolist()
@@ -403,7 +403,7 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
         df_chunk_out['c_w'] = [truck_params['c_w']] * n_rows
         df_chunk_out['c_rr'] = [truck_params['c_rr']] * n_rows
         df_chunk_out['rotational_mass_factor'] = [truck_params['rotational_mass_factor']] * n_rows
-        df_chunk_out['behaviour_intelligence'] = [params['truck_intelligence']] * n_rows
+        df_chunk_out['behaviour_intelligence'] = [params['bet_behaviour_intelligence']] * n_rows
         df_chunk_out['bet_reservation_strategy'] = [params['bet_reservation_strategy']] * n_rows
         df_chunk_out['reservation_policy'] = [params['reservation_policy']] * n_rows
         df_chunk_out['charging_contract'] = [params['charging_contract']] * n_rows
@@ -520,7 +520,7 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
 
 
     # Calculate payload distribution and select randomly from that bimodal distribution
-    payload_array = _generate_payload_distribution(total_trips_per_day, df_valid_sampled, df_payload_distribution, params)
+    payload_array = _generate_payload_distribution(df_valid_sampled, df_payload_distribution, params)
 
     # # Plot the histogram
     # plt.figure(figsize=(6, 4))
@@ -548,8 +548,6 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
 
     consumption_parametrization_highway = (truck_params['consumption_zero_mass'] + truck_params['consumption_slope_mass'] * (payload_array + truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty'])) / 1000 # kWh/m
     consumption_parametrization_urban = consumption_parametrization_highway * truck_params['consumption_urban_factor']
-    consumption_parametrization = [consumption_parametrization_urban, consumption_parametrization_highway] # kWh/m [urban, highway]
-
     
     # Build per-sample [urban, highway] consumption parametrization in kWh/m
     # `consumption_parametrization_highway` and `consumption_parametrization_urban` are arrays
@@ -778,7 +776,7 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
     return pd.DataFrame(route_data_list)
 
 
-def _generate_payload_distribution(samples, df_valid_sampled, df_payload_distribution, params):
+def _generate_payload_distribution(df_valid_sampled, df_payload_distribution, params):
     ## Calculate payload, based on bimodal distribution (empty tours and full tours)
     # Maximum payload of the truck
     max_payload = truck_params['vehicle_mass_max'] - (truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty'])

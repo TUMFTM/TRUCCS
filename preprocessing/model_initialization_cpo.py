@@ -223,7 +223,8 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
         "reservation_price": [0.0] * len(cpo_node_ids),
     })
 
-    df_cpo_agents.to_csv(utils.find_free_filename("data/initialization/cpo_list.csv"), index=False)
+    # df_cpo_agents.to_csv(utils.find_free_filename("data/initialization/cpo_list.csv"), index=False)
+    df_cpo_agents.to_parquet(utils.find_free_filename("data/initialization/cpo_list.parquet"), index=False)
 
     return df_cpo_agents
 
