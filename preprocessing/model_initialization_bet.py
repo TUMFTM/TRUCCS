@@ -548,7 +548,7 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
 
     consumption_parametrization_highway = (truck_params['consumption_zero_mass'] + truck_params['consumption_slope_mass'] * (payload_array + truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty'])) / 1000 # kWh/m
     consumption_parametrization_urban = consumption_parametrization_highway * truck_params['consumption_urban_factor']
-    
+    print("Consumption parametrization highway (kWh/m): ", consumption_parametrization_highway)
     # Build per-sample [urban, highway] consumption parametrization in kWh/m
     # `consumption_parametrization_highway` and `consumption_parametrization_urban` are arrays
     # (kWh/m) computed above; combine them into a list of [urban, highway] pairs
@@ -794,10 +794,10 @@ def _generate_payload_distribution(df_valid_sampled, df_payload_distribution, pa
 
     # Rename the columns of df_payload_distribution
     df_payload_distribution.rename(columns={'Anteil Lastfahrten': 'probability_loaded_tour', 'Entfernungsstufe': 'distance_id', 'Durchschnittliche Payload pro Lastfahrt [t]': 'payload_mean'}, inplace=True)
-    df_payload_distribution['payload_mean'] = df_payload_distribution['payload_mean'] * 1000    # convert fomr tons to kg
+    df_payload_distribution['payload_mean'] = df_payload_distribution['payload_mean'] * 1000    # convert from tons to kg
     df_payload_distribution['st_deviation'] = df_payload_distribution['payload_mean'] * params['payload_std_factor']
     
-    # Assign container id to each row using pd.cut
+    # Assign container id to each row
     bins = list(df_payload_distribution["low"]) + [df_payload_distribution["high"].iloc[-1]]
     labels = df_payload_distribution["distance_id"]
     # df_valid_sampled['Total_Length'] = df_valid_sampled['Route_Length'] + df_valid_sampled['Route_Length_Before_SimArea'] + df_valid_sampled['Route_Length_After_SimArea']

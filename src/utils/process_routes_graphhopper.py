@@ -340,9 +340,9 @@ def process_route_with_graphhopper(
         
     Returns:
         List of segments, where each segment is a list:
-        [cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, lon_in, lat_in, lon_out, lat_out, stations]
-        Indices: 0=cum_time_in(s), 1=cum_time_out(s), 2=cum_dist_in(m), 3=cum_dist_out(m), 
-                 4=elevation_in(m), 5=elevation_out(m), 6=lon_in, 7=lat_in, 8=lon_out, 9=lat_out, 10=stations
+        [seg_idx, edge_id, cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, stations]
+        Indices: 0=seg_idx, 1=edge_id, 2=cum_time_in(s), 3=cum_time_out(s), 4=cum_dist_in(m), 5=cum_dist_out(m), 
+                 6=elevation_in(m), 7=elevation_out(m), 8=stations
     """
     if route_segments is None:
         return []
