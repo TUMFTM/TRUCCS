@@ -548,7 +548,6 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
 
     consumption_parametrization_highway = (truck_params['consumption_zero_mass'] + truck_params['consumption_slope_mass'] * (payload_array + truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty'])) / 1000 # kWh/m
     consumption_parametrization_urban = consumption_parametrization_highway * truck_params['consumption_urban_factor']
-    print("Consumption parametrization highway (kWh/m): ", consumption_parametrization_highway)
     # Build per-sample [urban, highway] consumption parametrization in kWh/m
     # `consumption_parametrization_highway` and `consumption_parametrization_urban` are arrays
     # (kWh/m) computed above; combine them into a list of [urban, highway] pairs
@@ -562,6 +561,7 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
     # Pass the highway consumption array (one scalar per sample) so downstream
     # values remain numeric and `float(consumption_parametrization[pos])` works.
     pre_route_stats = _calc_pre_route_stats(df_valid_sampled, params, consumption_parametrization_highway)
+    # output: pre_route_state = [[time_driving_before_entry, time_driving_total_before_entry, time_total_before_entry, soc_init, velocity_avg, time_global_spent_before_entry]...]
     
     time_driving_before_entry = [entry[0] for entry in pre_route_stats]
     time_driving_total_before_entry = [entry[1] for entry in pre_route_stats]
@@ -569,7 +569,35 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
     soc_init = ([float(entry[3]) for entry in pre_route_stats])
     # consumption_parametrization = [entry[4] for entry in pre_route_stats]   # kWh/km
     velocity_avg = [entry[4] for entry in pre_route_stats]  # m/s
+    time_global_spent_before_entry = np.array([entry[5] for entry in pre_route_stats])  # s
 
+
+    start_hours = start_time_dist_df["hour"].to_numpy()
+    start_probability = start_time_dist_df["p"].to_numpy()
+    # Normalize to make a proper PDF
+    start_probability = start_probability / start_probability.sum()
+
+    # Sample start time hour for each BET
+    chosen_hours = np.random.choice(start_hours, size=len(df_valid_sampled), p=start_probability)
+
+    # Sample start time secons within the chosen hour
+    seconds_within_hour = np.random.uniform(low=0, high=3600, size=len(df_valid_sampled))
+
+    # Final start times
+    time_seconds = chosen_hours * 3600 + seconds_within_hour
+
+    # Take time driven before entry into account and if start time is after midnight of the simulation day, move it to the beginning of the day
+    time_seconds_adjusted = time_seconds + time_global_spent_before_entry
+    time_seconds_adjusted = np.mod(time_seconds_adjusted, 24 * 3600)  # wrap around to stay within the day
+
+    # Round to nearest dt seconds
+    time_seconds_rounded = (time_seconds_adjusted // params['dt']) * params['dt']
+    # Convert to datetime objects
+    start_time_list = [datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S") + timedelta(seconds=sec) for sec in time_seconds_rounded]
+    # start_time_list = time_seconds_rounded.tolist()
+
+
+    '''
     # Sample start times from empirical distribution (per-second resolution)
     # start_time_simulation = datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S")
     start_time_earliest = datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S")
@@ -667,7 +695,7 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
         rounded = (sec // params['dt']) * params['dt']
         dt_candidate = base_midnight + timedelta(seconds=rounded)
         start_time_list.append(dt_candidate)
-
+    '''
     # hours = np.array([st.hour + st.minute / 60.0 + st.second / 3600.0 for st in start_time_list])
     # plt.figure(figsize=(10, 4))
     # plt.hist(hours, bins=48, range=(0, 24), color='#2b8cbe', edgecolor='k')
@@ -940,12 +968,14 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
             time_driving_total_before_entry = 0.0
             time_total_before_entry = 0.0
             soc_init = local_soc_initial
+            time_global_spent_before_entry = 0.0
         else:
             # Ignore the part of the route, wich needs to be driven on previous days
             # Assumption, that it gets fully recharged over night
+            time_global_spent_before_entry = 0.0
             while dist >= dist_drivable_without_break_day:
+                time_global_spent_before_entry += 3600 * params['driving_time_max_day'] + pausing_time_full
                 dist -= dist_drivable_without_break_day
-
             # Calculate number of full pre-entry charge stops and pausing stops
             # Assumption of full break of 45min and full recharge to soc_goal_charging_preprocess
             if dist_drivable_without_break < dist_drivable_without_charging_initial:
@@ -1002,13 +1032,13 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
                     
                     local_soc_initial = soc_goal_charging_preprocess - (dist_remaining * consumption_parametrization / battery_capacity)
 
-            
+            time_global_spent_before_entry += time_total_before_entry
             time_driving_before_entry = round(time_driving_before_entry / delta_t) * delta_t
             time_driving_total_before_entry = round(time_driving_total_before_entry / delta_t) * delta_t
             time_total_before_entry = round(time_total_before_entry / delta_t) * delta_t
             soc_init = max(0.0, min(1.0, local_soc_initial))  # Keep SOC in [0, 1] bounds
         
-        pre_route_state.append([time_driving_before_entry, time_driving_total_before_entry, time_total_before_entry, soc_init, velocity_avg])
+        pre_route_state.append([time_driving_before_entry, time_driving_total_before_entry, time_total_before_entry, soc_init, velocity_avg, time_global_spent_before_entry])
         idx_row += 1
     
     return pre_route_state
@@ -1109,7 +1139,17 @@ def get_input_files(params, battery_params, transformer):
     
     ## Charging Infrastructure Data
     # Import general charging infrastructure data
-    df_charging_infrastructure = pd.read_csv(params['data_charging_infrastructure'])
+    # df_charging_infrastructure = pd.read_csv(params['data_charging_infrastructure'])
+    cpo_list = pd.read_parquet(params['cpo_list'])
+    # Only keep the relevant columns id, lon, lat
+    cpo_list["lon"] = cpo_list["location"].str[0]
+    cpo_list["lat"] = cpo_list["location"].str[1]
+    # In MESA Agent indexation starts at 1 -> add +1 to agent_id
+    cpo_list['agent_id'] = cpo_list['agent_id'] + 1
+    df_charging_infrastructure = cpo_list[['agent_id', 'lon', 'lat']].copy()
+    # Rename agent_id to id
+    df_charging_infrastructure.rename(columns={'agent_id': 'id'}, inplace=True)
+    del cpo_list
 
     new_cpo_nodes = pd.read_csv(params['charging_infrastructure_cpo'], delimiter=',', index_col=0)
     new_cpo_nodes[['lon', 'lat']] = new_cpo_nodes.apply(lambda row: pd.Series(transformer.transform(row['lon'], row['lat'])), axis=1)
