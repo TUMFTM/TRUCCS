@@ -7,6 +7,8 @@ import json
 import yaml
 import pandas as pd
 import geopandas as gpd
+import pyarrow.parquet as pq
+import pyarrow as pa
 from shapely.geometry import LineString, Point, Polygon, MultiPolygon, MultiPoint
 from shapely.ops import split, linemerge, transform, substring
 from pyproj import Transformer
@@ -60,62 +62,36 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
     No local graph needed - GraphHopper on workstation has full Europe OSM data
     """
     
-    # em_trq_map = em_trq.to_numpy()
-    # em_rpm_map = em_rpm.to_numpy()
-    # powertrain_efficiency_map = powertrain_efficiency.to_numpy()
     
-    # Scale the efficiency map according to the maximum torque given for the truck electric machine
-    em_scaling_factor = truck_params['torque_max'] / powertrain_efficiency_map['rear_motor_torque'].max()
-    sorted_df_powertrain_efficiency_map = powertrain_efficiency_map.sort_values(by='engine_rpm')
-    # em_trq_map = sorted_df_powertrain_efficiency_map['rear_motor_torque'].to_numpy() * em_scaling_factor
-    # em_rpm_map = sorted_df_powertrain_efficiency_map['engine_rpm'].to_numpy()
-    # powertrain_efficiency = sorted_df_powertrain_efficiency_map['Eff_T2W'].to_numpy()
+    # ## Powertrain properties -> Not needed at the moment
+    # # Scale the efficiency map according to the maximum torque given for the truck electric machine
+    # em_scaling_factor = truck_params['torque_max'] / powertrain_efficiency_map['rear_motor_torque'].max()
+    # sorted_df_powertrain_efficiency_map = powertrain_efficiency_map.sort_values(by='engine_rpm')
     
-    em_trq_scaled = sorted_df_powertrain_efficiency_map['rear_motor_torque'] * em_scaling_factor
-    powertrain_efficiency = np.array(list(zip(sorted_df_powertrain_efficiency_map['engine_rpm'], em_trq_scaled, sorted_df_powertrain_efficiency_map['Eff_T2W'])))
+    # em_trq_scaled = sorted_df_powertrain_efficiency_map['rear_motor_torque'] * em_scaling_factor
+    # powertrain_efficiency = np.array(list(zip(sorted_df_powertrain_efficiency_map['engine_rpm'], em_trq_scaled, sorted_df_powertrain_efficiency_map['Eff_T2W'])))
 
-    # Get the maximum torque over rpm from the efficiency map
-    percent_step = 0.075
-    bin_centers = np.array([245, 495, 737, 980, 1225, 1470, 1965, 2455, 3200, 3910, 4900, 5870, 6870, 7900, 9400, 10650, 12150, 13600])
-    results = []
-    for center in bin_centers:
-        lower = center * (1.0 - percent_step)
-        upper = center * (1.0 + percent_step)
-        subset = sorted_df_powertrain_efficiency_map[(sorted_df_powertrain_efficiency_map['engine_rpm'] >= lower) & (sorted_df_powertrain_efficiency_map['engine_rpm'] < upper)]
-        if not subset.empty:
-            max_row = subset.loc[subset['rear_motor_torque'].idxmax()]
-            results.append((max_row['engine_rpm'], max_row['rear_motor_torque']))
-    max_torque_array = np.array(results)
-
-
-    # print(sorted_df_powertrain_efficiency_map.)
-    # with pd.option_context('display.max_rows', None, 'display.max_columns', None):
-    #     print(sorted_df_powertrain_efficiency_map)
-
-    # print(max_torque_array)
-
-    # Battery inner resistsance and ocv
-    # battery_r_int = battery_resistance_internal_data['R_Ch(T=298.15)'].to_numpy()
-    # battery_r_soc = battery_resistance_internal_data['SOC'].to_numpy()
-    # battery_ocv = battery_ocv_data['OCV'].to_numpy()
-    # battery_ocv_soc = battery_ocv_data['SOC'].to_numpy()
-    # battery_charging = battery_charging_data['C_rate'].to_numpy()
-    # battery_charging_soc = battery_charging_data['SOC'].to_numpy()
+    # # Get the maximum torque over rpm from the efficiency map
+    # percent_step = 0.075
+    # bin_centers = np.array([245, 495, 737, 980, 1225, 1470, 1965, 2455, 3200, 3910, 4900, 5870, 6870, 7900, 9400, 10650, 12150, 13600])
+    # results = []
+    # for center in bin_centers:
+    #     lower = center * (1.0 - percent_step)
+    #     upper = center * (1.0 + percent_step)
+    #     subset = sorted_df_powertrain_efficiency_map[(sorted_df_powertrain_efficiency_map['engine_rpm'] >= lower) & (sorted_df_powertrain_efficiency_map['engine_rpm'] < upper)]
+    #     if not subset.empty:
+    #         max_row = subset.loc[subset['rear_motor_torque'].idxmax()]
+    #         results.append((max_row['engine_rpm'], max_row['rear_motor_torque']))
+    # max_torque_array = np.array(results)
 
 
-    # Battery properties:
-    battery_r_int_curve = np.array(list(zip(battery_resistance_internal_data['SOC'], battery_resistance_internal_data[params['temp_R_int']])))
-    battery_ocv_charge_curve = np.array(list(zip(battery_ocv_charge_data['SOC'], battery_ocv_charge_data['OCV'])))
-    battery_ocv_discharge_curve = np.array(list(zip(battery_ocv_discharge_data['SOC'], battery_ocv_discharge_data['OCV'])))
-    # battery_charging_curve = np.array(list(zip(battery_charging_data['SOC'], battery_charging_data[battery_params['charging_curve']])))
+    ## Battery properties:
+    # battery_r_int_curve = np.array(list(zip(battery_resistance_internal_data['SOC'], battery_resistance_internal_data[params['temp_R_int']])))
+    # battery_ocv_charge_curve = np.array(list(zip(battery_ocv_charge_data['SOC'], battery_ocv_charge_data['OCV'])))
+    # battery_ocv_discharge_curve = np.array(list(zip(battery_ocv_discharge_data['SOC'], battery_ocv_discharge_data['OCV'])))
     C_rate_max_ccs = truck_params['charging_power_max'][ChargerType.ccs.value] / truck_params['battery_capacity']
     C_rate_max_mcs = truck_params['charging_power_max'][ChargerType.mcs.value] / truck_params['battery_capacity']
     # C_rate_max_lpc = truck_params['charging_power_max'][2] / truck_params['battery_capacity']
-
-    # battery_charging_curve = np.array(list(zip(battery_charging_data['SOC'], battery_charging_data[params['charging_curve_ccs']] * C_rate_max_ccs, battery_charging_data[params['charging_curve_mcs']] * C_rate_max_mcs, battery_charging_data[params['charging_curve_lpc']] * C_rate_max_lpc)))
-    battery_charging_curve = np.array(list(zip(battery_charging_data['SOC'], battery_charging_data[params['charging_curve_ccs']] * C_rate_max_ccs, battery_charging_data[params['charging_curve_mcs']] * C_rate_max_mcs)))
-    # battery_charging_curve_ccs = np.array(list(zip(battery_charging_data['SOC'], battery_charging_data[params['charging_curve']] * C_rate_max_ccs, battery_charging_data[params['charging_curve']] * C_rate_max_mcs))).T
-    # battery_charging_curve_mcs = np.array(list(zip(battery_charging_data['SOC'], battery_charging_data[params['charging_curve']] * C_rate_max_mcs))).T
 
     cell_n_total = math.ceil(truck_params['battery_capacity'] / (battery_params["cell_Q_nom"] * battery_params["cell_U_nom"]))
     cell_n_serial = math.floor(truck_params["vehicle_voltage"] * 1.25 / battery_params["cell_U_max"])
@@ -124,55 +100,29 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
     U_battery_nominal = cell_n_serial * battery_params["cell_U_nom"]
     U_battery_min = cell_n_serial * battery_params["cell_U_min"]
     U_battery_max = cell_n_serial * battery_params["cell_U_max"]
-    # I_discharge_max = 
-    # I_charge_ccs_max = C_rate_max_ccs * Q_battery
-    # I_charge_mcs_max = C_rate_max_mcs * Q_battery
+    
+
+    # Charging curves scaled to max charging power
+    battery_charging_curve = np.array(list(zip(battery_charging_data['SOC'], battery_charging_data[params['charging_curve_ccs']] * C_rate_max_ccs, battery_charging_data[params['charging_curve_mcs']] * C_rate_max_mcs)))
 
     # Acceleration distribution:
     df_acceleration_distribution["lower"] = df_acceleration_distribution["speed_bin"].str.extract(r"\[(.*?),")[0].astype(float)
     df_acceleration_distribution["upper"] = df_acceleration_distribution["speed_bin"].str.extract(r",(.*?)\)")[0].astype(float)
     acceleration_distribution = np.array(list(zip(df_acceleration_distribution["lower"], df_acceleration_distribution["upper"], df_acceleration_distribution['avg_acc_pos'], df_acceleration_distribution['avg_acc_neg'])))
-    
 
     # Amount of requested BET
     number_bet = len(df_truck_tours)
 
     # Maximum possible payload
     payload_max = truck_params['vehicle_mass_max'] - (truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty'])
-
-    # # Calculate initial BET SOC depending on the traveled distance before entering the simulation area
-    # soc_start = ([params['soc_initial']] * number_bet)
-    # delta_soc_before_entry = [(dist * truck_params['consumption_parametrization']) / truck_params['battery_capacity'] for dist in df_truck_tours['dist_before_entry']]
-
-    # # Calculate adjusted SOC after pre-entry distance and potential pre-charging
-    # soc_adjusted = []
-    # for dist, delta_soc in zip(df_truck_tours['dist_before_entry'], delta_soc_before_entry):
-    #     # Calculate number of full pre-entry charge stops
-    #     n_charge_stops_before_entry = math.floor(delta_soc / params["soc_min_preprocess"])
-    #     # Estimate distance covered using charging stops before entering simulation
-    #     dist_pre_charging = (n_charge_stops_before_entry * params["soc_min_preprocess"] * truck_params["battery_capacity"] / truck_params['consumption_parametrization'])
-    #     # Calculate effective SOC at simulation start
-    #     soc_initial = params["soc_initial"] - ((dist - dist_pre_charging) * truck_params['consumption_parametrization'] / truck_params["battery_capacity"])
-    #     soc_adjusted.append(max(0.0, min(1.0, soc_initial)))  # Keep SOC in [0, 1] bounds
-
-    # # Replace soc_start with adjusted values
-    # soc_initial = soc_adjusted
-    
-    # GraphHopper on workstation expects EPSG:4326 (lat/lon) coordinates
-    # Keep original coordinates for GraphHopper routing
-    # origin_coords_array = list(zip(df_truck_tours['origin_location_lon'], df_truck_tours['origin_location_lat']))  # (lon, lat)
-    # destination_coords_array = list(zip(df_truck_tours['destination_location_lon'], df_truck_tours['destination_location_lat']))  # (lon, lat)
     
     # Calculate the routes for the trucks using GraphHopper (Europe OSM on workstation)
     # No local graph needed - GraphHopper works directly with coordinates
-    # Use more workers for faster routing (adjust based on server capacity)
     n_workers = params.get('n_workers_routing', 10)  # Default to 10 parallel workers
     batch_size = params.get('routing_batch_size', 2000)  # Default batch size
     bet_initialization_enable_routing = params.get('bet_initialization_enable_routing', True)
     bet_initialization_enable_route_processing = params.get('bet_initialization_enable_route_processing', True)
 
-
-    # Assign random origin and destination coordinates for routes starting / ending inside the simulation area
     
     ## Generate from NUTS3 road grid sampling (original behaviour)
     # GraphHopper and grid settings
@@ -388,14 +338,14 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
         df_chunk_out['charging_power_max'] = [truck_params['charging_power_max']] * n_rows
         df_chunk_out['mass'] = [truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty']] * n_rows
         df_chunk_out['payload_max'] = [payload_max] * n_rows
-        df_chunk_out['electric_machine_map'] = [json.dumps(max_torque_array.tolist()) for _ in range(n_rows)]
+        # df_chunk_out['electric_machine_map'] = [json.dumps(max_torque_array.tolist()) for _ in range(n_rows)]
         df_chunk_out['efficiency_drivetrain'] = [truck_params['efficiency_drivetrain']] * n_rows
         df_chunk_out['power_em_max'] = [[truck_params['power_em_continuous'], truck_params['power_em_peak']]] * n_rows
         df_chunk_out['power_aux_consumers'] = [truck_params['power_aux_consumers']] * n_rows
         df_chunk_out['acceleration_distribution'] = [json.dumps(acceleration_distribution.tolist()) for _ in range(n_rows)]
-        df_chunk_out['battery_resistance_internal'] = [json.dumps(battery_r_int_curve.tolist()) for _ in range(n_rows)]
-        df_chunk_out['battery_charge_ocv'] = [json.dumps(battery_ocv_charge_curve.tolist()) for _ in range(n_rows)]
-        df_chunk_out['battery_discharge_ocv'] = [json.dumps(battery_ocv_discharge_curve.tolist()) for _ in range(n_rows)]
+        # df_chunk_out['battery_resistance_internal'] = [json.dumps(battery_r_int_curve.tolist()) for _ in range(n_rows)]
+        # df_chunk_out['battery_charge_ocv'] = [json.dumps(battery_ocv_charge_curve.tolist()) for _ in range(n_rows)]
+        # df_chunk_out['battery_discharge_ocv'] = [json.dumps(battery_ocv_discharge_curve.tolist()) for _ in range(n_rows)]
         df_chunk_out['velocity_max'] = [truck_params['velocity_max']] * n_rows
         df_chunk_out['height'] = [truck_params['vehicle_height']] * n_rows
         df_chunk_out['width'] = [truck_params['vehicle_width']] * n_rows
@@ -1114,6 +1064,52 @@ def process_single_route(args):
         print(f"Error processing route {idx}: {e}")
         return (idx, route['route_segments'])
 
+def process_multiday_simulation(bet_agents_path, bet_agents_output_path, number_of_days):
+    bet_list = pq.ParquetFile(bet_agents_path)
+    # Append for more than one day
+    for day in range(1, number_of_days):
+        print(f"Processing day {day + 1} of {number_of_days}...")
+    # Iterate over row groups and modify start_time
+    writer = None
+    for i, batch in enumerate(bet_list.iter_batches(batch_size=100000)):
+        df_bet_list = batch.to_pandas()
+        # df_bet_list_copy = df_bet_list.copy()
+
+        # Start with the original batch
+        all_days_df = df_bet_list.copy()
+
+        # Create copies for additional days
+        for day in range(1, number_of_days):
+            print(f"Processing day {day + 1} for batch {i + 1}...")
+            df_bet_list_copy = df_bet_list.copy()
+            # Shift start_time by 'day' days
+            df_bet_list_copy['start_time'] = pd.to_datetime(df_bet_list_copy['start_time']) + pd.Timedelta(days=day)
+            # Append to all_days_df
+            all_days_df = pd.concat([all_days_df, df_bet_list_copy], ignore_index=True)
+
+        # # Modify the start_time column per agent
+        # df_bet_list_copy['start_time'] = pd.to_datetime(df_bet_list['start_time']) + pd.Timedelta(seconds=3600*24)
+
+        # # Combine original + modified copy
+        # combined_bet_list = pd.concat([df_bet_list, df_bet_list_copy], ignore_index=True)
+
+        # Append to output Parquet
+        table = pa.Table.from_pandas(all_days_df)
+        if i == 0:
+            # create a ParquetWriter and write the first batch
+            writer = pq.ParquetWriter(bet_agents_output_path, table.schema, compression='snappy')
+            writer.write_table(table)
+        else:
+            # append subsequent batches using the same writer
+            if writer is None:
+                # fallback: create writer if missing
+                writer = pq.ParquetWriter(bet_agents_output_path, table.schema, compression='snappy')
+            writer.write_table(table)
+
+    if writer is not None:
+        writer.close()
+
+    return
 
 def get_input_files(params, battery_params, transformer):
 
@@ -1209,3 +1205,12 @@ if __name__ == "__main__":
     print("Creating BET population...")
     # No local graph needed - GraphHopper on workstation has full Europe OSM data
     create_bet_df(transformer, transformer_reverse, params, truck_params, battery_params, df_charging_infrastructure, df_truck_tours_simulation, powertrain_efficiency_map, battery_resistance_internal_data, battery_ocv_charge_data, battery_ocv_discharge_data, battery_charging_data, df_acceleration_distribution, gdf_nuts_filtered) #em_trq, em_rpm, powertrain_efficiency_map)
+
+    # If multiday is enabled: Load the created dataframe, copy its entries for the number of simulated days and adjust start times accordingly
+    if params['simulate_number_of_days'] is not None and params['simulate_number_of_days'] > 1:
+        print("Creating multiday BET population...")
+        bet_agents_path = params['bet_list']
+        bet_agents_output_path = utils.find_free_filename(params['bet_list'])
+        process_multiday_simulation(bet_agents_path, bet_agents_output_path, number_of_days=params['simulate_number_of_days'])
+    
+    print("Model initialization completed.")
