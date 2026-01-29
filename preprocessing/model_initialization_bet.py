@@ -546,166 +546,7 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
     start_time_list = [datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S") + timedelta(seconds=sec) for sec in time_seconds_adjusted]
     # start_time_list = time_seconds_rounded.tolist()
 
-
-    '''
-    # Sample start times from empirical distribution (per-second resolution)
-    # start_time_simulation = datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S")
-    start_time_earliest = datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S")
-    # start_time_latest = datetime.strptime(params['start_time_latest'], "%Y-%m-%d %H:%M:%S")
-
-    # Load empirical distribution file (two columns: hour, probability)
-    try:
-        hours = start_time_dist_df.iloc[:, 0].to_numpy().astype(float)           # hours (0..24)
-        probs = start_time_dist_df.iloc[:, 1].to_numpy().astype(float)
-    except Exception:
-        # fallback: construct a normal (Gaussian) shaped PDF over the day
-        # try to obtain mean/std from params, fall back to sensible defaults
-        try:
-            if isinstance(params.get('start_time_mean'), str):
-                mean_dt = datetime.strptime(params['start_time_mean'], "%Y-%m-%d %H:%M:%S")
-                mean_hour = mean_dt.hour + mean_dt.minute / 60.0 + mean_dt.second / 3600.0
-            else:
-                mean_hour = float(params.get('start_time_mean_hour', 8.0))
-        except Exception:
-            mean_hour = float(params.get('start_time_mean_hour', 8.0))
-
-        std_hours = float(params.get('start_time_deviation', 3.0))  # hours
-        # evaluate PDF on a reasonably fine hourly grid (0.1 h resolution)
-        hours = np.linspace(0.0, 24.0, 241)
-        probs = norm.pdf(hours, loc=mean_hour, scale=std_hours)
-        probs = np.clip(probs, 0.0, None)
-        if probs.sum() == 0:
-            probs = np.ones_like(probs) / len(probs)
-        else:
-            probs = probs / probs.sum()
-
-    # Ensure sorted ascending by hour
-    order = np.argsort(hours)
-    hours = hours[order]
-    probs = probs[order]
-    # Normalize probabilities (treat given values as PDF samples)
-    probs = np.clip(probs, 0.0, None)
-    if probs.sum() == 0:
-        probs = np.ones_like(probs) / len(probs)
-    else:
-        probs = probs / probs.sum()
-
-    # Interpolate PDF to per-second grid (0 .. 24*3600-1)
-    hours_sec = hours * 3600.0
-    sec_grid = np.arange(0, 24 * 3600, 1, dtype=float)  # one-second resolution
-    pdf_sec = np.interp(sec_grid, hours_sec, probs, left=probs[0], right=probs[-1])
-    pdf_sec = np.clip(pdf_sec, 0.0, None)
-    # Normalize to make a proper PDF over seconds
-    pdf_sum = pdf_sec.sum()
-    if pdf_sum <= 0:
-        pdf_sec = np.ones_like(pdf_sec) / pdf_sec.size
-    else:
-        pdf_sec = pdf_sec / pdf_sum
-
-    # Build CDF and sample by inverse transform (vectorized)
-    cdf_sec = np.cumsum(pdf_sec)
-    cdf_sec /= cdf_sec[-1]
-    rand_u = np.random.rand(n_bet)
-    sampled_seconds_of_day = np.interp(rand_u, cdf_sec, sec_grid).astype(int)
-
-    # Add pre-route time (seconds) and clamp/round to dt, anchored on simulation date
-    time_total_before_entry_arr = np.array(time_total_before_entry).astype(int)
-    if time_total_before_entry_arr.size < n_bet:
-        time_total_before_entry_arr = np.pad(time_total_before_entry_arr, (0, n_bet - time_total_before_entry_arr.size), 'constant', constant_values=0)
-    sampled_seconds = sampled_seconds_of_day[:n_bet] + time_total_before_entry_arr[:n_bet]
-
-    # Anchor sampling to the simulated day (00:00 .. 24:00 of the simulated day).
-    # Use start_time_earliest (e.g. "2025-01-02 00:00:00") as the midnight anchor so
-    # starts fall within that calendar day regardless of simulation start at 22:00 previous day.
-    base_midnight = datetime.combine(start_time_earliest.date(), datetime.min.time())
-    day_end = base_midnight + timedelta(days=1)  # exclusive end (midnight next day)
-
-    start_time_list = []
-    # for s in sampled_seconds:
-    #     # seconds are interpreted relative to simulated day midnight
-    #     dt_candidate = base_midnight + timedelta(seconds=int(s))
-    #     # clamp into the simulated day window [base_midnight, day_end)
-    #     if dt_candidate < base_midnight:
-    #         dt_candidate = base_midnight
-    #     if dt_candidate >= day_end:
-    #         # place at latest second within the day (or use start_time_latest if defined)
-    #         dt_candidate = day_end - timedelta(seconds=1)
-    #     # round down to nearest multiple of params['dt'] seconds from base_midnight
-    #     offset_sec = int((dt_candidate - base_midnight).total_seconds())
-    #     rounded = (offset_sec // params['dt']) * params['dt']
-    #     dt_candidate = base_midnight + timedelta(seconds=rounded)
-    #     start_time_list.append(dt_candidate)
-
-    seconds_in_day = 24 * 3600
-    for s in sampled_seconds:
-        # Interpret seconds relative to simulated day midnight and wrap around days:
-        # times >= 24h are placed at 00:00 + overflow seconds (i.e. modulo 24h).
-        sec = int(s) % seconds_in_day
-        # round down to nearest multiple of params['dt']
-        rounded = (sec // params['dt']) * params['dt']
-        dt_candidate = base_midnight + timedelta(seconds=rounded)
-        start_time_list.append(dt_candidate)
-    '''
-    # hours = np.array([st.hour + st.minute / 60.0 + st.second / 3600.0 for st in start_time_list])
-    # plt.figure(figsize=(10, 4))
-    # plt.hist(hours, bins=48, range=(0, 24), color='#2b8cbe', edgecolor='k')
-    # plt.xlabel('Hour of day')
-    # plt.ylabel('Number of BET starts')
-    # plt.title('Intermediate: Histogram of sampled BET start times')
-    # plt.grid(True, linestyle='--', alpha=0.4)
-    # plt.show()
-
-    # ## Define Start times
-    # start_time_simulation = datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S")
-    # start_time_earliest = datetime.strptime(params['start_time_earliest'], "%Y-%m-%d %H:%M:%S")
-    # start_time_latest = datetime.strptime(params['start_time_latest'], "%Y-%m-%d %H:%M:%S")
-    # start_time_mean = datetime.strptime(params['start_time_mean'], "%Y-%m-%d %H:%M:%S")
-    # # Convert deviation from hours → seconds
-    # std_seconds = params['start_time_deviation'] * 3600
-    # # Sample offsets around the mean (in seconds)
-    # time_offsets = np.random.normal(loc=0, scale=std_seconds, size=n_bet).astype(int)
-    # # Clip to minimum offset, so that the BET do not start before the earliest start time (simulation start time)
-    # min_offset = (start_time_simulation + timedelta(seconds=(params['start_time_flexibility'] * 3600)) - start_time_mean).total_seconds()
-    # time_offsets = np.maximum(time_offsets, min_offset)
-    # # if params['start_time_flexibility']:
-    # #     min_offset = (start_time_simulation + timedelta(seconds=(params['start_time_flexibility'] * 3600)) - start_time_mean).total_seconds()
-    # #     time_offsets = np.maximum(time_offsets, min_offset)
-    # # else:
-    # #     min_offset = (start_time_simulation - start_time_mean).total_seconds()
-    # #     max_offset = (start_time_latest - start_time_mean).total_seconds()
-    # #     time_offsets = np.clip(time_offsets, min_offset, max_offset)
-    # # # max_offset = (start_time_latest - start_time_mean).total_seconds()
-    # # # time_offsets = np.clip(time_offsets, min_offset, max_offset)
-    
-    # # Round to nearest multiple of dt
-    # start_seconds = (time_offsets // params['dt']) * params['dt']
-
-
-    # # total_timesteps = int((start_time_latest - start_time_earliest).total_seconds() // params['dt'])
-
-    # # # Gaussian sample around the mean (in seconds offset from earliest)
-    # # mean_time_offset = (start_time_mean - start_time_earliest).total_seconds()
-    # # time_offsets = np.random.normal(loc=mean_time_offset, scale=std_seconds, size=n_bet).astype(int)
-    # # # # Clip offsets to within the allowed range
-    # # # time_offsets = np.clip(time_offsets, 0, (start_time_latest - start_time_earliest).total_seconds())
-    # # # Round to nearest multiple of dt
-    # # start_seconds = (time_offsets // params['dt']) * params['dt']
-
-    # # # ## Define Start times
-    # # # start_time_earliest = datetime.strptime(params['start_time_earliest'], "%Y-%m-%d %H:%M:%S")
-    # # # start_time_latest = datetime.strptime(params['start_time_latest'], "%Y-%m-%d %H:%M:%S")
-    # # # start_time_mean     = datetime.strptime(params['start_time_mean'], "%Y-%m-%d %H:%M:%S")
-    # # # # Convert deviation from hours → seconds
-    # # # std_seconds = params['start_time_deviation'] * 3600
-    # # # # Gaussian sample around the mean (in seconds offset from earliest)
-    # # # start_time_mean_seconds = start_time_mean.total_seconds()
-    # # # start_time_sampled = np.random.normal(loc=start_time_mean_seconds, scale=std_seconds, size=n_bet).astype(int)
-    # # # # # Clip offsets to within the allowed range
-    # # # # start_time_sampled = np.clip(start_time_sampled, start_time_earliest.total_seconds(), start_time_latest.total_seconds())
-    # # # # Round to nearest multiple of dt
-    # # # start_seconds = (start_time_sampled // params['dt']) * params['dt']
-
-
+    # Build final route data list
     route_data_list = []
     for i, pos in enumerate(range(len(df_valid_sampled))):
         # pos = index_to_position[idx]
@@ -833,32 +674,8 @@ def _generate_payload_distribution(df_valid_sampled, df_payload_distribution, pa
 
     return payload_array
 
-    # ## Calculate payload, based on bimodal distribution (empty tours and full tours)
-    # # Maximum payload of the truck
-    # max_payload = 42000.0 - (truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty'])
-    # mean_empty = params["mean_payload_empty"] * max_payload
-    # # mean_full = params["mean_payload_full"] * max_payload
-    # mean_full = params["mean_payload_full"]
-    # std_dev_full = params["std_dev_payload_full"]
-    # std_dev_empty = params["std_dev_payload_empty"]
 
-    # # Create bimodal distribution (for empty runs and loaded runs). The loaded runs have a skewed peak
-    # n_full = int(params["prob_weight_full"] * samples)
-    # n_empty = samples - n_full
-
-    # peak_empty = norm.rvs(loc=mean_empty, scale=std_dev_empty, size=n_empty)  # Very sharp (small stddev)
-    # # Use skewnorm with negative skew to get left skew
-    # # The "a" parameter controls the skew: negative = left skew
-    # skewness = params["skewness_factor"]
-    # peak_loaded = skewnorm.rvs(a=skewness, loc=mean_full, scale=std_dev_full, size=n_full)
-
-    # # Combine both distributions
-    # payload_dist = np.concatenate([peak_empty, peak_loaded])
-
-    # # Clip the data between params["min_payload"] and max_payload
-    # return np.clip(payload_dist, params["min_payload"], max_payload)
-
-# --- Function: get avg_speed for a given distance ---
+# Get avg_speed for a given distance
 def _get_avg_speed(avg_velocity_bins, distances):
     distances = distances.to_numpy() if hasattr(distances, "to_numpy") else np.asarray(distances)
     speeds = np.full(len(distances), None, dtype=object)  # pre-fill with None
@@ -1111,8 +928,8 @@ def process_multiday_simulation(bet_agents_path, bet_agents_output_path, number_
 
     return
 
-def get_input_files(params, battery_params, transformer):
 
+def get_input_files(params, battery_params, transformer):
     # Import BET population initialization data
     bet_population_initialization = pd.read_csv(params['data_bet_population_initialization'], index_col=0)
     # Import start time distribution for the BET
