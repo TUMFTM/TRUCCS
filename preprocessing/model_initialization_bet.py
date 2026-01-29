@@ -590,10 +590,10 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
     time_seconds_adjusted = time_seconds + time_global_spent_before_entry
     time_seconds_adjusted = np.mod(time_seconds_adjusted, 24 * 3600)  # wrap around to stay within the day
 
-    # Round to nearest dt seconds
-    time_seconds_rounded = (time_seconds_adjusted // params['dt']) * params['dt']
+    # # Round to nearest dt seconds
+    # time_seconds_rounded = (time_seconds_adjusted // params['dt']) * params['dt']
     # Convert to datetime objects
-    start_time_list = [datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S") + timedelta(seconds=sec) for sec in time_seconds_rounded]
+    start_time_list = [datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S") + timedelta(seconds=sec) for sec in time_seconds_adjusted]
     # start_time_list = time_seconds_rounded.tolist()
 
 
