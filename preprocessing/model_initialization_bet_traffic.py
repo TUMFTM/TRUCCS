@@ -49,13 +49,13 @@ def apply_world_area(df_global_population, params, transformer, transformer_reve
 
     # Filter df to valid trips first
     df = df_global_population[
-    (df_global_population['num_tours'].notnull()) & (df_global_population['num_tours'] != 0) & 
+    (df_global_population['num_tours_total'].notnull()) & (df_global_population['num_tours_total'] != 0) & 
     (df_global_population['origin_region'] != df_global_population['destination_region']) &
     ~(df_global_population['origin_region'].str.contains("ZZZ|XXX") | df_global_population['destination_region'].str.contains("ZZZ|XXX"))
     ].copy()
 
     # Include optional columns if they exist in the input (exclude tour_idx, is regenerated later)
-    base_cols = ['origin_region', 'destination_region', 'num_tours']
+    base_cols = ['origin_region', 'destination_region', 'num_tours_total', 'num_tours_loaded', 'num_tours_unloaded']
     optional_route_cols = [
         'passes_simarea',
         'origin_location_lon', 'origin_location_lat',
@@ -490,15 +490,17 @@ def process_routes_with_graphhopper(params, df, area_poly, area_boundary, transf
     return df
 
 
-def get_input_files(params, battery_params, transformer): 
+def get_input_files(params): 
     # Load raw traffic data (original input from create_population.py)
     df_trafficflow_load = pd.read_csv(params["truck_traffic_simarea_input_file"], delimiter=",")
 
     required_cols = [
         params["traffic_flow_origin_region_col"],
         params["traffic_flow_destination_region_col"],
-        params["traffic_flow_num_tours_col"],
-        params["traffic_flow_identifier_col"],
+        params["traffic_flow_num_tours_total_col"],
+        params["traffic_flow_num_tours_loaded_col"],
+        params["traffic_flow_num_tours_unloaded_col"]
+        # params["traffic_flow_identifier_col"],
     ]
     optional_cols = [
         "tour_idx",
@@ -519,15 +521,17 @@ def get_input_files(params, battery_params, transformer):
     df_traffic.rename(columns={
         params["traffic_flow_origin_region_col"]: "origin_region",
         params["traffic_flow_destination_region_col"]: "destination_region",
-        params["traffic_flow_num_tours_col"]: "num_tours",
-        params["traffic_flow_identifier_col"]: "id",
+        params["traffic_flow_num_tours_total_col"]: "num_tours_total",
+        params["traffic_flow_num_tours_loaded_col"]: "num_tours_loaded",
+        params["traffic_flow_num_tours_unloaded_col"]: "num_tours_unloaded"
+        # params["traffic_flow_identifier_col"]: "id",
     }, inplace=True)
     
     # If optional routing columns exist, only keep routes that pass through the original area (the previous time this script was run, a specific area was defined)
     if 'passes_simarea' in df_traffic.columns:
-        df_global_population = df_traffic[(df_traffic['num_tours'] != 0) & (df_traffic['passes_simarea'] == True)].copy()
+        df_global_population = df_traffic[(df_traffic['num_tours_total'] != 0) & (df_traffic['passes_simarea'] == True)].copy()
     else:
-        df_global_population = df_traffic[(df_traffic['num_tours'] != 0)].copy()
+        df_global_population = df_traffic[(df_traffic['num_tours_total'] != 0)].copy()
 
     # Remove df_traffic from memory
     del df_traffic
@@ -571,7 +575,7 @@ if __name__ == "__main__":
 
     # Get the input files and convert them to metric european crs EPSG:3035
     print("Loading input files...")
-    df_global_population, gdf_nuts_filtered, gdf_sim_geoseries = get_input_files(params, battery_params, transformer)
+    df_global_population, gdf_nuts_filtered, gdf_sim_geoseries = get_input_files(params)
     
     print("Routing traffic through simulation area...")
     simulation_area_poly = gdf_sim_geoseries.iloc[0]

@@ -964,9 +964,6 @@ def get_input_files(params, battery_params, transformer):
     df_charging_infrastructure.rename(columns={'agent_id': 'id'}, inplace=True)
     del cpo_list
 
-    new_cpo_nodes = pd.read_csv(params['charging_infrastructure_cpo'], delimiter=',', index_col=0)
-    new_cpo_nodes[['lon', 'lat']] = new_cpo_nodes.apply(lambda row: pd.Series(transformer.transform(row['lon'], row['lat'])), axis=1)
-
     ## Import and process global simulation area data
     gdf_border_load = gpd.read_file(params['state_borders'])
     gdf_border_proj = gdf_border_load.to_crs("EPSG:3035")
@@ -993,7 +990,7 @@ def get_input_files(params, battery_params, transformer):
             "avg_speed": row["avg_speed_kmh"] / 3.6     # in m/s
         })
 
-    return df_charging_infrastructure, new_cpo_nodes, gdf_sim_geoseries, powertrain_efficiency_map, battery_resistance_internal_data, battery_ocv_charge_data, battery_ocv_discharge_data, battery_charging_data, bet_population_initialization, df_payload_distribution, df_acceleration_distribution, avg_velocity_bins, start_time_dist_df, gdf_nuts_filtered
+    return df_charging_infrastructure, gdf_sim_geoseries, powertrain_efficiency_map, battery_resistance_internal_data, battery_ocv_charge_data, battery_ocv_discharge_data, battery_charging_data, bet_population_initialization, df_payload_distribution, df_acceleration_distribution, avg_velocity_bins, start_time_dist_df, gdf_nuts_filtered
 
 
 if __name__ == "__main__":
@@ -1013,7 +1010,7 @@ if __name__ == "__main__":
 
     # Get the input files and convert them to metric european crs EPSG:3035
     print("Loading input files...")
-    df_charging_infrastructure, new_cpo_nodes, gdf_sim_geoseries, powertrain_efficiency_map, battery_resistance_internal_data, battery_ocv_charge_data, battery_ocv_discharge_data, battery_charging_data, bet_population_initialization, df_payload_distribution, df_acceleration_distribution, avg_velocity_bins, start_time_dist_df, gdf_nuts_filtered = get_input_files(params, battery_params, transformer)
+    df_charging_infrastructure, gdf_sim_geoseries, powertrain_efficiency_map, battery_resistance_internal_data, battery_ocv_charge_data, battery_ocv_discharge_data, battery_charging_data, bet_population_initialization, df_payload_distribution, df_acceleration_distribution, avg_velocity_bins, start_time_dist_df, gdf_nuts_filtered = get_input_files(params, battery_params, transformer)
 
     print("Creating BETs with timetable and payload depending of demanded number of BET...")
     df_truck_tours_simulation = create_truck_population(bet_population_initialization, df_payload_distribution, avg_velocity_bins, start_time_dist_df, params)
