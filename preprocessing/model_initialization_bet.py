@@ -422,10 +422,13 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
 
     ## Calculate probability of truck tour happening, depending of amount of tours per day and origin/destination pair and the total amount of tours per day in the simulation area
     total_trips_per_day = math.ceil(df_transport_population_day['num_tours_total'].sum())
-    n_bet = params["n_bet"]
-    if n_bet == 'none' or n_bet > total_trips_per_day:
+    if params['bet_share_electrified'] is not None:
+        n_bet = math.ceil(total_trips_per_day * params['bet_share_electrified'])
+    elif params['n_bet'] is not None:
+        n_bet = params["n_bet"] if params['n_bet'] <= total_trips_per_day else total_trips_per_day
+    else:
         n_bet = total_trips_per_day
-        print("Requested amount of BET (n_bet) is too large for the number of BET in the specified area. Reducing it to maximum BETs in the area: ", total_trips_per_day)
+    print("Amount of BET (n_bet) is set to: ", n_bet)
 
     # Randomly sample n_bet tours according to their weights, aka number of tours per day
     expanded_idx = np.repeat(df_transport_population_day.index.values, df_transport_population_day['num_tours_total'].astype(int).values)

@@ -67,7 +67,7 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
 
 
     # site_power_max = [(params['CIS_expansion_factor'] * float(df_charging_infrastructure.iloc[cpo_id, 5])) for cpo_id in cpo_node_ids]     # in [kVA]
-    site_power_max = [(params['CIS_expansion_factor'] * float(df_charging_infrastructure.at[cpo_id, 'netzanschlussleistung_2035_kva'])) for cpo_id in cpo_node_ids]     # in [kVA]
+    site_power_max = [float(df_charging_infrastructure.at[cpo_id, 'netzanschlussleistung_2035_kva']) for cpo_id in cpo_node_ids]     # in [kVA]
     
     """
     # Number of charge points depending on CCS/MCS and grid connection power of site
