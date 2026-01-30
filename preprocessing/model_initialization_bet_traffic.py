@@ -70,7 +70,7 @@ def apply_world_area(df_global_population, params, transformer, transformer_reve
     graphhopper_url = params.get("graphhopper_url", "http://localhost:8989")
     routing_profile = params.get('routing_profile', 'car')
     grid_size_m = params.get("road_grid_size_m", 2000)
-    cache_file = params.get("road_grid_cache", "data/road_network/road_raw/nuts3_road_grids.pkl")
+    cache_file = params.get("road_grid_cache", "data/road_network/nuts3_road_grids.pkl")
     # custom_model = params.get("graphhopper_custom_model", None)
     n_workers_routing = params.get("n_workers_routing", 10)
 
@@ -169,7 +169,7 @@ def apply_world_area(df_global_population, params, transformer, transformer_reve
     return df_truck_traffic
 
 
-def _process_single_route(i, route_info, df, area_poly, area_boundary, transformer, transformer_reverse):
+def _process_single_route(i, params, route_info, df, area_poly, area_boundary, transformer, transformer_reverse):
     """Process a single route geometry. Helper function for parallel processing."""
     row_index = df.tour_idx.iloc[i]
 
@@ -194,9 +194,12 @@ def _process_single_route(i, route_info, df, area_poly, area_boundary, transform
             "route_length_in_area": None,
         }
 
-    # GraphHopper returns geometry points as (lat, lon), convert to (lon, lat) for LineString
+    # GraphHopper returns geometry points as (lat, lon, elevation), convert to (lon, lat) for LineString
     # Then immediately transform to EPSG:3035 for accurate geometric operations
-    coords_4326 = [(lon, lat) for lon, lat in route_coords]
+    if params['enable_elevation_data']:
+        coords_4326 = [(lon, lat) for lon, lat, _ in route_coords]
+    else:
+        coords_4326 = [(lon, lat) for lon, lat in route_coords]
     lons_4326, lats_4326 = zip(*coords_4326)
     xs_3035, ys_3035 = transformer.transform(lons_4326, lats_4326)
     coords_3035 = list(zip(xs_3035, ys_3035))
@@ -339,7 +342,7 @@ def _process_single_route(i, route_info, df, area_poly, area_boundary, transform
 
 
 # Process geometry from GraphHopper route data
-def process_geometry_for_routes(route_infos, df, area_poly, area_boundary, transformer, transformer_reverse, n_workers=10):
+def process_geometry_for_routes(params, route_infos, df, area_poly, area_boundary, transformer, transformer_reverse, n_workers=10):
     """Process route geometries in parallel using ThreadPoolExecutor."""
     result_rows = []
     
@@ -347,7 +350,7 @@ def process_geometry_for_routes(route_infos, df, area_poly, area_boundary, trans
     with ThreadPoolExecutor(max_workers=n_workers) as executor:
         # Submit all tasks
         futures = {
-            executor.submit(_process_single_route, i, route_info, df, area_poly, area_boundary, transformer, transformer_reverse): i
+            executor.submit(_process_single_route, i, params, route_info, df, area_poly, area_boundary, transformer, transformer_reverse): i
             for i, route_info in enumerate(route_infos)
         }
         
@@ -427,7 +430,7 @@ def process_routes_with_graphhopper(params, df, area_poly, area_boundary, transf
         # Process geometry for this batch
         print(f"Processing route geometries for batch {batch_idx + 1}/{num_batches}...")
         batch_result_df = process_geometry_for_routes(
-            route_infos, batch_df, area_poly, area_boundary, transformer, transformer_reverse, n_workers=n_workers
+            params, route_infos, batch_df, area_poly, area_boundary, transformer, transformer_reverse, n_workers=n_workers
         )
         
         # Preserve existing distance values from input

@@ -399,50 +399,62 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
 
     if parquet_writer is not None:
         parquet_writer.close()
-        
-    # else:
-    #     origin_locations = [(row['origin_location_lon'], row['origin_location_lat']) for _, row in df_truck_tours.iterrows()]
-    #     destination_locations = [(row['destination_location_lon'], row['destination_location_lat']) for _, row in df_truck_tours.iterrows()]
-    #     route_segments_with_stations_list = [None] * number_bet
-    #     route_coordinates_list = [None] * number_bet
-
-
     
-
-    # Routes are already coordinate lists from GraphHopper - no need for node lookup
-    # start_locations and goal_locations already set above from route coordinates
-
-    # traveled_edge_proportions = [0.0] * number_bet
-    # route_next_point_ids = [1] * number_bet
-
-    # # Routes are coordinate points from GraphHopper
-    # last_points = [route[0] if len(route) > 1 else None for route in routes]
-    # next_points = [route[1] if len(route) > 1 else None for route in routes]
-
-    print("Creating BET agent dataframe...")
-    # Final df_bet_agents has been written to Parquet in streaming mode above.
-    # Load into memory only if requested and small enough.
-    max_in_mem = params.get('max_bet_in_memory', 200000)
-    if number_bet <= max_in_mem:
-        df_bet_agents = pd.read_parquet(output_file)
-        return df_bet_agents
-    else:
-        print(f"Saved df_bet_agents to {output_file} ({number_bet} rows). Not loading into memory.")
-        return None
+    # Remove the temporary chunk files directory
+    for chunk_file in chunk_files:
+        os.remove(chunk_file)
+    os.rmdir(temp_dir)
+    print(f"\nBET agent initialization completed. Total agents created: {global_agent_counter}")
+    return
+    
 
 
 def create_truck_population(df, df_payload_distribution, avg_velocity_bins, start_time_dist_df, params):    
     # Filter for not empty rows and minimum route length
     # df_transport_population = df[(df['Trips'] != 0) & (df['Passes_SimArea'] == True) & ((df['Route_Length']) >= params["min_route_distance"] * 1000)].copy()
-    df_transport_population = df[(df['num_tours'] != 0) & (df['passes_simarea'] == True) & ((df['route_length_in_area']) >= params["min_route_distance"] * 1000)].copy()
+    df_transport_population = df[(df['num_tours_total'] != 0) & (df['passes_simarea'] == True) & ((df['route_length_in_area']) >= params["min_route_distance"] * 1000)].copy()
 
     # Calculate traffic flows per day
     df_transport_population_day = df_transport_population.copy()
-    df_transport_population_day['num_tours'] = df_transport_population_day['num_tours'] / params["working_days"]
+    df_transport_population_day['num_tours_total'] = df_transport_population_day['num_tours_total'] / params["working_days"]
+    # Calculate average velocity depending on total length of the route
+    df_transport_population_day['avg_velocity'] = _get_avg_speed(avg_velocity_bins, (df_transport_population_day['route_length_in_area'] + df_transport_population_day['distance_before_area_entry'] + df_transport_population_day['distance_after_area_exit']))
 
     ## Calculate probability of truck tour happening, depending of amount of tours per day and origin/destination pair and the total amount of tours per day in the simulation area
-    total_trips_per_day = math.ceil(df_transport_population_day['num_tours'].sum())
-    df_transport_population_day['probability'] = df_transport_population_day['num_tours'] / total_trips_per_day
+    total_trips_per_day = math.ceil(df_transport_population_day['num_tours_total'].sum())
+    n_bet = params["n_bet"]
+    if n_bet == 'none' or n_bet > total_trips_per_day:
+        n_bet = total_trips_per_day
+        print("Requested amount of BET (n_bet) is too large for the number of BET in the specified area. Reducing it to maximum BETs in the area: ", total_trips_per_day)
+
+    # Randomly sample n_bet tours according to their weights, aka number of tours per day
+    expanded_idx = np.repeat(df_transport_population_day.index.values, df_transport_population_day['num_tours_total'].astype(int).values)
+    if n_bet == None or len(expanded_idx) < n_bet:
+        n_bet = len(expanded_idx)
+        print("Requested amount of BET (n_bet) is too large for the number of BET in the specified area. Reducing it to maximum BETs in the area: ", total_trips_per_day)
+    sampled_indices = np.random.choice(expanded_idx, size=n_bet, replace=False)
+    df_valid_sampled = df_transport_population_day.loc[sampled_indices].reset_index(drop=True)
+
+    # # Use only entries with positive remaining counts to avoid negative probabilities
+    # selected_indices = []
+    # for _ in range(n_bet):
+    #     weights = df_transport_population_day['num_tours_total'].values
+    #     # consider only positive weights
+    #     valid_mask = weights > 0
+    #     if not valid_mask.any():
+    #         break  # No more tours to select
+    #     available_indices = df_transport_population_day.index[valid_mask]
+    #     valid_weights = weights[valid_mask]
+    #     probabilities_tours = valid_weights / valid_weights.sum()
+    #     chosen_idx = np.random.choice(available_indices, p=probabilities_tours)
+    #     selected_indices.append(chosen_idx)
+    #     df_transport_population_day.at[chosen_idx, 'num_tours_total'] -= 1  # Decrement the count
+    
+    # df_valid_sampled = df_transport_population_day.loc[selected_indices].reset_index(drop=True)
+
+
+    '''
+    df_transport_population_day['probability'] = df_transport_population_day['num_tours_total'] / total_trips_per_day
     ## Calculate average velocity depending on total length of the route
     df_transport_population_day['avg_velocity'] = _get_avg_speed(avg_velocity_bins, (df_transport_population_day['route_length_in_area'] + df_transport_population_day['distance_before_area_entry'] + df_transport_population_day['distance_after_area_exit']))
     ### Create population with start and end region and time
@@ -453,11 +465,11 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
     
 
     # Precompute sampling
-    df_valid = df_transport_population_day[df_transport_population_day['num_tours'] > 0]
+    df_valid = df_transport_population_day[df_transport_population_day['num_tours_total'] > 0]
     sampled_indices = np.random.choice(
         df_valid.index,
         size=n_bet,
-        p=df_valid['num_tours'].values / df_valid['num_tours'].sum(),
+        p=df_valid['num_tours_total'].values / df_valid['num_tours_total'].sum(),
         # p=df_valid['Trips'].values,
         replace=True
     )
@@ -467,7 +479,7 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
     del df_valid
     del df_transport_population_day
     gc.collect()
-
+    '''
 
     # Calculate payload distribution and select randomly from that bimodal distribution
     payload_array = _generate_payload_distribution(df_valid_sampled, df_payload_distribution, params)
@@ -612,7 +624,12 @@ def _generate_payload_distribution(df_valid_sampled, df_payload_distribution, pa
     df_payload_distribution = df_payload_distribution.sort_values("low")
 
     # Rename the columns of df_payload_distribution
-    df_payload_distribution.rename(columns={'Anteil Lastfahrten': 'probability_loaded_tour', 'Entfernungsstufe': 'distance_id', 'Durchschnittliche Payload pro Lastfahrt [t]': 'payload_mean'}, inplace=True)
+    df_payload_distribution.rename(columns={
+        'Anteil Lastfahrten': 'probability_loaded_tour',
+        'Entfernungsstufe': 'distance_id',
+        'Durchschnittliche Payload pro Lastfahrt [t]': 'payload_mean'},
+        inplace=True
+    )
     df_payload_distribution['payload_mean'] = df_payload_distribution['payload_mean'] * 1000    # convert from tons to kg
     df_payload_distribution['st_deviation'] = df_payload_distribution['payload_mean'] * params['payload_std_factor']
     
@@ -623,56 +640,106 @@ def _generate_payload_distribution(df_valid_sampled, df_payload_distribution, pa
     df_valid_sampled["distance_container"] = pd.cut((df_valid_sampled['route_length_in_area'] + df_valid_sampled['distance_before_area_entry'] + df_valid_sampled['distance_after_area_exit']), bins=bins, labels=labels, include_lowest=True)
     df_valid_sampled["distance_container"] = df_valid_sampled["distance_container"].astype(int)
 
-    
-    # print(df_valid_sampled["distance_container"].value_counts())
-
     # Merge df_valid_sampled with container info
-    df_valid_sampled = df_valid_sampled.merge(df_payload_distribution[["distance_id", "probability_loaded_tour", "payload_mean", "st_deviation"]],
+    df_valid_sampled = df_valid_sampled.merge(df_payload_distribution[["distance_id", "payload_mean", "st_deviation"]],
                                             left_on="distance_container",
                                             right_on="distance_id",
                                             how="left"
                                             )
 
-    # Function for truncated normal distribution
-    def truncated_normal(mean, std, lower, upper, size):
-        a, b = (lower - mean) / std, (upper - mean) / std
-        return truncnorm.rvs(a, b, loc=mean, scale=std, size=size)
+    payloads = []
+
+    for row in df_valid_sampled.itertuples(index=False):
+
+        # Skip if no tours left
+        if row.num_tours_total <= 0:
+            payloads.append(0.0)
+            continue
+
+        # Probability of loaded tour
+        p_loaded = row.num_tours_loaded / row.num_tours_total
+
+        is_loaded = np.random.rand() < p_loaded
+
+        # Same origin-destination mask
+        od_mask = (
+            (df_valid_sampled.origin_region == row.origin_region) &
+            (df_valid_sampled.destination_region == row.destination_region)
+        )
+
+        # Reduce counts (without replacement)
+        df_valid_sampled.loc[od_mask, 'num_tours_total'] -= 1
+        if is_loaded:
+            df_valid_sampled.loc[od_mask, 'num_tours_loaded'] -= 1
+
+            payload = np.random.normal(
+                row.payload_mean,
+                row.st_deviation
+            )
+            payload = max(payload, 0.0)
+
+        else:
+            df_valid_sampled.loc[od_mask, 'num_tours_unloaded'] -= 1
+            payload = 0.0
+
+        payloads.append(payload)
+
+    # Final output
+    payloads = np.array(payloads)
+
+    return payloads
 
 
-    # Decide which rows get payload > 0 depending on distance container
-    active_mask = np.random.rand(len(df_valid_sampled)) < df_valid_sampled["probability_loaded_tour"].to_numpy()  # True if payload is non-zero
+    
+    # # print(df_valid_sampled["distance_container"].value_counts())
 
-    # Vectorized truncated normal sampling only for active rows/trucks
-    payload_array = np.zeros(len(df_valid_sampled))
-    payload_array[active_mask] = truncated_normal(
-        mean=df_valid_sampled["payload_mean"].to_numpy()[active_mask],
-        std=df_valid_sampled["st_deviation"].to_numpy()[active_mask],
-        lower=min_payload,
-        upper=max_payload,
-        size=active_mask.sum()
-    )
+    # # Merge df_valid_sampled with container info
+    # df_valid_sampled = df_valid_sampled.merge(df_payload_distribution[["distance_id", "probability_loaded_tour", "payload_mean", "st_deviation"]],
+    #                                         left_on="distance_container",
+    #                                         right_on="distance_id",
+    #                                         how="left"
+    #                                         )
 
-    # n_containers = 15
-    # fig, axes = plt.subplots(3, 5, figsize=(20, 12), sharey=True)
-    # axes = axes.flatten()
+    # # Function for truncated normal distribution
+    # def truncated_normal(mean, std, lower, upper, size):
+    #     a, b = (lower - mean) / std, (upper - mean) / std
+    #     return truncnorm.rvs(a, b, loc=mean, scale=std, size=size)
 
-    # for i in range(1, n_containers + 1):
-    #     ax = axes[i - 1]
+
+    # # Decide which rows get payload > 0 depending on distance container
+    # active_mask = np.random.rand(len(df_valid_sampled)) < df_valid_sampled["probability_loaded_tour"].to_numpy()  # True if payload is non-zero
+
+    # # Vectorized truncated normal sampling only for active rows/trucks
+    # payload_array = np.zeros(len(df_valid_sampled))
+    # payload_array[active_mask] = truncated_normal(
+    #     mean=df_valid_sampled["payload_mean"].to_numpy()[active_mask],
+    #     std=df_valid_sampled["st_deviation"].to_numpy()[active_mask],
+    #     lower=min_payload,
+    #     upper=max_payload,
+    #     size=active_mask.sum()
+    # )
+
+    # # n_containers = 15
+    # # fig, axes = plt.subplots(3, 5, figsize=(20, 12), sharey=True)
+    # # axes = axes.flatten()
+
+    # # for i in range(1, n_containers + 1):
+    # #     ax = axes[i - 1]
         
-    #     # Select only the masses for this container
-    #     masses = payload_array[df_valid_sampled["distance_container"] == i]
+    # #     # Select only the masses for this container
+    # #     masses = payload_array[df_valid_sampled["distance_container"] == i]
         
-    #     # Plot histogram
-    #     ax.hist(masses, bins=20, color='skyblue', edgecolor='black')
-    #     ax.set_title(f"Container {i}")
-    #     ax.set_xlabel("Mass")
-    #     ax.set_ylabel("Frequency")
-    #     ax.grid(True, linestyle='--', alpha=0.5)
+    # #     # Plot histogram
+    # #     ax.hist(masses, bins=20, color='skyblue', edgecolor='black')
+    # #     ax.set_title(f"Container {i}")
+    # #     ax.set_xlabel("Mass")
+    # #     ax.set_ylabel("Frequency")
+    # #     ax.grid(True, linestyle='--', alpha=0.5)
 
-    # plt.tight_layout()
-    # plt.show()
+    # # plt.tight_layout()
+    # # plt.show()
 
-    return payload_array
+    # return payload_array
 
 
 # Get avg_speed for a given distance
@@ -1014,7 +1081,7 @@ if __name__ == "__main__":
 
     print("Creating BETs with timetable and payload depending of demanded number of BET...")
     df_truck_tours_simulation = create_truck_population(bet_population_initialization, df_payload_distribution, avg_velocity_bins, start_time_dist_df, params)
-    df_truck_tours_simulation.to_csv(utils.find_free_filename("data/initialization/truck_tours_raw/df_truck_tours_simulation.csv"))
+    df_truck_tours_simulation.to_csv(utils.find_free_filename("data/initialization/truck_tours_simarea/df_truck_tours_simulation.csv"))
 
     print("Creating BET population...")
     # No local graph needed - GraphHopper on workstation has full Europe OSM data
@@ -1024,7 +1091,9 @@ if __name__ == "__main__":
     if params['simulate_number_of_days'] is not None and params['simulate_number_of_days'] > 1:
         print("Creating multiday BET population...")
         bet_agents_path = params['bet_list']
-        bet_agents_output_path = utils.find_free_filename(params['bet_list'])
+        # Add suffix to output path (_multiday):
+        bet_agents_output_path = bet_agents_path.replace(".parquet", f"_multiday_{params['simulate_number_of_days']}days.parquet")
+        # bet_agents_output_path = utils.find_free_filename(params['bet_list'])
         process_multiday_simulation(bet_agents_path, bet_agents_output_path, number_of_days=params['simulate_number_of_days'])
     
     print("Model initialization completed.")
