@@ -66,8 +66,9 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
             print("Requested amount of CPO (n_cpo) is too large for the number of CPO in the specified area. Reducing it to maximum CPOs in the area.")
 
 
-    site_power_max = [(params['CIS_expansion_factor'] * float(df_charging_infrastructure.iloc[cpo_id, 5])) for cpo_id in cpo_node_ids]     # in [kVA]
-
+    # site_power_max = [(params['CIS_expansion_factor'] * float(df_charging_infrastructure.iloc[cpo_id, 5])) for cpo_id in cpo_node_ids]     # in [kVA]
+    site_power_max = [(params['CIS_expansion_factor'] * float(df_charging_infrastructure.at[cpo_id, 'netzanschlussleistung_2035_kva'])) for cpo_id in cpo_node_ids]     # in [kVA]
+    
     """
     # Number of charge points depending on CCS/MCS and grid connection power of site
     n_cp_mcs_power_site = [(params['share_mcs_cp'] * site_power * params['power_factor_mcs']) / (params['mcs_power_max']) for site_power in site_power_max]
