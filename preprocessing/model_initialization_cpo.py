@@ -200,7 +200,7 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
         "reservation_misuse_policy": [params["reservation_misuse_policy"]] * len(cpo_node_ids),
         "reservation_assignment_policy": [params["reservation_assignment_policy"]] * len(cpo_node_ids),
         "energy_management_intelligence": [params["energy_management_intelligence"]] * len(cpo_node_ids),
-        'behaviour_intelligence': [params["cpo_behaviour_intelligence"]] * len(cpo_node_ids),
+        # 'behaviour_intelligence': [params["cpo_behaviour_intelligence"]] * len(cpo_node_ids),
         "additional_services": [0.0] * len(cpo_node_ids),
         "free_time_before_reservation_threshold": [[params["free_time_before_reservation_threshold_ccs"], params["free_time_before_reservation_threshold_mcs"], params["free_time_before_reservation_threshold_lpc"]]] * len(cpo_node_ids),
         "time_split_reservation_schedule": [params['time_split_reservation_schedule'] * 60] * len(cpo_node_ids),  # in [seconds]
@@ -220,12 +220,12 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
         "parking_spots": [parking_spots] * len(cpo_node_ids),           # (ID, availability (free(0), taken(1), booked(2)), bet_id (BET which is at that parking spot or booked it), time of current parking activity)
         # "arrived_list": [arrived_list] * len(cpo_node_ids),           # (bet_uid (BET which is at that queue spot))
         "total_energy_charged": [0.0] * len(cpo_node_ids),
-        "charging_price": [[params['charging_price_ccs'], params['charging_price_mcs'], params['charging_price_lpc']]] * len(cpo_node_ids),
-        "reservation_price": [0.0] * len(cpo_node_ids),
+        # "charging_price": [[params['charging_price_ccs'], params['charging_price_mcs'], params['charging_price_lpc']]] * len(cpo_node_ids),
+        # "reservation_price": [0.0] * len(cpo_node_ids),
     })
 
     # df_cpo_agents.to_csv(utils.find_free_filename("data/initialization/cpo_list.csv"), index=False)
-    df_cpo_agents.to_parquet(utils.find_free_filename("data/initialization/cpo_list.parquet"), index=False)
+    df_cpo_agents.to_parquet(utils.find_free_filename(params['cpo_list']), index=False)
 
     return df_cpo_agents
 
