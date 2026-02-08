@@ -298,8 +298,8 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
 
     # Extract arrays/slices from filtered df_truck_tours for later use
     vehicle_profile = df_truck_tours['vehicle_profile'].tolist()
-    battery_cell_type = df_truck_tours['battery_cell_type'].tolist()
-    vehicle_voltage = df_truck_tours['vehicle_voltage'].tolist()
+    # battery_cell_type = df_truck_tours['battery_cell_type'].tolist()
+    # vehicle_voltage = df_truck_tours['vehicle_voltage'].tolist()
     payload = df_truck_tours['payload'].astype(float).to_numpy()
     consumption_parametrization = df_truck_tours['consumption_parametrization'].to_numpy()    # kWh/km
     velocity_avg = df_truck_tours['velocity_avg'].astype(float).to_numpy()  # m/s
@@ -332,8 +332,8 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
         df_chunk_out = pd.DataFrame({
             'agent_id': list(range(global_agent_counter, global_agent_counter + n_rows)),
             'vehicle_profile': [vehicle_profile[pos] for pos in positions],
-            'battery_cell_type': [battery_cell_type[pos] for pos in positions],
-            'vehicle_voltage': [vehicle_voltage[pos] for pos in positions],
+            # 'battery_cell_type': [battery_cell_type[pos] for pos in positions],
+            # 'vehicle_voltage': [vehicle_voltage[pos] for pos in positions],
             'start_time': [start_time[pos] for pos in positions],
             'origin_location': list(zip(cdf['origin_lon'].tolist(), cdf['origin_lat'].tolist())),
             'destination_location': list(zip(cdf['dest_lon'].tolist(), cdf['dest_lat'].tolist())),
@@ -618,14 +618,14 @@ def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload
         distance_after_exit = float(row["distance_after_area_exit"])
         payload = float(row["payload"])
         vehicle_profile = row["vehicle_profile"]
-        battery_cell_type = row["battery_cell_type"]
-        vehicle_voltage = float(row["vehicle_voltage"])
+        # battery_cell_type = row["battery_cell_type"]
+        # vehicle_voltage = float(row["vehicle_voltage"])
 
         # Append to the global list
         route_data_list.append({
             'vehicle_profile': vehicle_profile,
-            'battery_cell_type': battery_cell_type,
-            'vehicle_voltage': vehicle_voltage,
+            # 'battery_cell_type': battery_cell_type,
+            # 'vehicle_voltage': vehicle_voltage,
             'start_time': start_time,
             'time_driving_initial': time_driving_initial,
             'time_driving_total_initial': time_driving_total_initial,
@@ -1104,7 +1104,6 @@ def get_input_files(params, transformer, truck_profiles):
                         consumption_slope_mass=profile_data['consumption_slope_mass'],
                         consumption_urban_factor=profile_data['consumption_urban_factor'],
                         battery_capacity_netto=profile_data['battery_capacity_netto'],
-                        n_battery_packs=profile_data['n_battery_packs'],
                         charging_power_max=profile_data['charging_power_max'],
                         mcs_enabled=profile_data['mcs_enabled'],
                         efficiency_charging=profile_data['efficiency_charging'],

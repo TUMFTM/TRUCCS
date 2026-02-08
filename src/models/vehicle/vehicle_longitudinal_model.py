@@ -146,9 +146,11 @@ class VehicleLongitudinalModel:
         # print(f"Vehicle Model DT: v_avg={velocity_avg:.2f} m/s, total_force={total_force:.2f} N, power_traction={power_traction:.2f} W")
         power_total = power_traction + self.agent.power_aux_consumers  # Total power in Watts
 
-        energy_consumed = power_total * dt / 3600  # Energy in Wh
+        c_rate, delta_soc = self.agent.battery_model.discharging(power_total, dt)
 
-        delta_soc = energy_consumed / self.battery_capacity  # Change in SOC
+        # energy_consumed = power_total * dt / 3600  # Energy in Wh
+        # delta_soc = energy_consumed / self.battery_capacity  # Change in SOC
+
         velocity_final = velocity_is + acceleration * dt if acceleration != 0.0 else velocity_is
         # print(f"Vehicle Model DT: v_is={velocity_is:.2f} m/s, v_final={velocity_final:.2f} m/s, v_avg={velocity_avg:.2f} m/s, acc={acceleration:.2f} m/s², dt={dt:.2f} s, delta_soc={delta_soc:.4f}, energy_consumed={energy_consumed:.2f} Wh, power_total={power_total:.2f} W, total_force={total_force:.2f} N")
         # Return order: (velocity_final, delta_soc, distance_traveled)
