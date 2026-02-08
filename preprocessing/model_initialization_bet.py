@@ -877,8 +877,8 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
         dist_drivable_without_break = velocity_avg * params['driving_time_max_without_break'] * 60 * 60
         # consumption_parametrization_m = truck_params['consumption_parametrization'] / 1000  # kWh/m
         consumption_parametrization = consumption_parametrization_m[idx_row]
-        dist_drivable_without_charging_initial = ((soc_initial - soc_min_preprocess) * df["battery_capacity"][idx_row]) / consumption_parametrization
-        dist_drivable_without_charging_onroute = ((soc_goal_charging_preprocess - soc_min_preprocess) * df["battery_capacity"][idx_row]) / consumption_parametrization
+        dist_drivable_without_charging_initial = ((soc_initial - soc_min_preprocess) * df["battery_capacity_netto"][idx_row]) / consumption_parametrization
+        dist_drivable_without_charging_onroute = ((soc_goal_charging_preprocess - soc_min_preprocess) * df["battery_capacity_netto"][idx_row]) / consumption_parametrization
 
         local_soc_initial = soc_initial
         if dist == 0.0: #dist is None or 0.0
@@ -906,13 +906,13 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
                     # print(f"Driving time total before entry: {time_driving_total_before_entry/3600}, driving time before entry: {time_driving_before_entry/3600}.")
                     time_total_before_entry = time_driving_total_before_entry + pausing_time_full
                     # Assume always fully recharged within every break
-                    local_soc_initial = soc_goal_charging_preprocess - ((dist - dist_drivable_without_break) * consumption_parametrization / df["battery_capacity"][idx_row])
+                    local_soc_initial = soc_goal_charging_preprocess - ((dist - dist_drivable_without_break) * consumption_parametrization / df["battery_capacity_netto"][idx_row])
 
                 else:
                     time_driving_before_entry = dist / velocity_avg
                     time_driving_total_before_entry = time_driving_before_entry
                     time_total_before_entry = time_driving_before_entry
-                    local_soc_initial = soc_initial - (dist * consumption_parametrization / df["battery_capacity"][idx_row])
+                    local_soc_initial = soc_initial - (dist * consumption_parametrization / df["battery_capacity_netto"][idx_row])
 
             elif dist_drivable_without_break >= dist_drivable_without_charging_initial:
                 # Initial charging break is the limiting factor
@@ -921,7 +921,7 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
                     time_driving_total_before_entry = time_driving_before_entry
                     time_total_before_entry = time_driving_before_entry
                     # print(f"Driving time total before entry: {time_driving_total_before_entry/3600}, driving time before entry: {time_driving_before_entry/3600}.")
-                    local_soc_initial = soc_initial - (dist * consumption_parametrization / df["battery_capacity"][idx_row])
+                    local_soc_initial = soc_initial - (dist * consumption_parametrization / df["battery_capacity_netto"][idx_row])
                 
                 else:
                     dist_remaining = dist - dist_drivable_without_charging_initial
@@ -948,7 +948,7 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
                             time_total_before_entry += pausing_time_full + (dist_remaining / velocity_avg)
                             break
                     
-                    local_soc_initial = soc_goal_charging_preprocess - (dist_remaining * consumption_parametrization / df["battery_capacity"][idx_row])
+                    local_soc_initial = soc_goal_charging_preprocess - (dist_remaining * consumption_parametrization / df["battery_capacity_netto"][idx_row])
 
             time_global_spent_before_entry += time_total_before_entry
             time_driving_before_entry = round(time_driving_before_entry / delta_t) * delta_t
@@ -1103,7 +1103,7 @@ def get_input_files(params, transformer, truck_profiles):
                         consumption_zero_mass=profile_data['consumption_zero_mass'],
                         consumption_slope_mass=profile_data['consumption_slope_mass'],
                         consumption_urban_factor=profile_data['consumption_urban_factor'],
-                        battery_capacity=profile_data['battery_capacity'],
+                        battery_capacity_netto=profile_data['battery_capacity_netto'],
                         n_battery_packs=profile_data['n_battery_packs'],
                         charging_power_max=profile_data['charging_power_max'],
                         mcs_enabled=profile_data['mcs_enabled'],
