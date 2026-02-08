@@ -16,6 +16,10 @@ from scipy.stats import norm, skewnorm, truncnorm
 from datetime import datetime, timedelta
 import time
 
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
+from src.models.vehicle.vehicle_class import VehicleClass
+
 # simple tick helper to measure elapsed time between calls
 _last_tick_time = None
 def tick(msg=None):
@@ -55,7 +59,7 @@ from src.utils.enums import BETActivity, BETArrival, BETActivityGoal, BETDestina
 """BET"""
 # agent_id, start_time, battery_capacity, charging_curve, charging_power_max, mass, payload_max, electric_machine_map, velocity_max, height, width, length, c_w, rolling_resistance, behaviour_intelligence, reservability, charging_contract, activity, arrival, activity_goal, start_location, goal_location, current_location, network_state, route, traveled_distance, traveled_time_since_last_stop, total_traveled_time, distance_to_goal, time_to_goal, time_parking, time_charging, time_queueing, time_pausing, charging_power, velocity, payload, eta, soc, soc_min, soh, soc_goal, charge_price_accept, charging_break_duration_accept, pausing_goal
 
-def create_bet_df(transformer, transformer_reverse, params, truck_params, battery_params, df_charging_infrastructure, df_truck_tours, powertrain_efficiency_map, battery_resistance_internal_data, battery_ocv_charge_data, battery_ocv_discharge_data, battery_charging_data, df_acceleration_distribution, gdf_nuts_filtered): #em_trq, em_rpm, powertrain_efficiency):
+def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastructure, df_truck_tours): #em_trq, em_rpm, powertrain_efficiency):
     """
     Create BET agent dataframe with routes from GraphHopper
     
@@ -85,42 +89,47 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
     # max_torque_array = np.array(results)
 
 
-    ## Battery properties:
-    # battery_r_int_curve = np.array(list(zip(battery_resistance_internal_data['SOC'], battery_resistance_internal_data[params['temp_R_int']])))
-    # battery_ocv_charge_curve = np.array(list(zip(battery_ocv_charge_data['SOC'], battery_ocv_charge_data['OCV'])))
-    # battery_ocv_discharge_curve = np.array(list(zip(battery_ocv_discharge_data['SOC'], battery_ocv_discharge_data['OCV'])))
-    C_rate_max_ccs = truck_params['charging_power_max'][ChargerType.ccs.value] / truck_params['battery_capacity']
-    C_rate_max_mcs = truck_params['charging_power_max'][ChargerType.mcs.value] / truck_params['battery_capacity']
-    # C_rate_max_lpc = truck_params['charging_power_max'][2] / truck_params['battery_capacity']
+    # ## Battery properties:
+    # # Import Battery properties
+    # battery_resistance_internal_data = pd.read_csv(battery_params['R_int'], header=0)
+    # battery_ocv_charge_data = pd.read_csv(battery_params['OCV_charge'], header=0)
+    # battery_ocv_discharge_data = pd.read_csv(battery_params['OCV_discharge'], header=0)
+    # battery_charging_data = pd.read_csv(battery_params['CCCV'], header=0)
 
-    cell_n_total = math.ceil(truck_params['battery_capacity'] / (battery_params["cell_Q_nom"] * battery_params["cell_U_nom"]))
-    cell_n_serial = math.floor(truck_params["vehicle_voltage"] * 1.25 / battery_params["cell_U_max"])
-    cell_n_parallel = math.ceil(cell_n_total / cell_n_serial)
-    Q_battery = cell_n_parallel * battery_params["cell_Q_nom"]
-    U_battery_nominal = cell_n_serial * battery_params["cell_U_nom"]
-    U_battery_min = cell_n_serial * battery_params["cell_U_min"]
-    U_battery_max = cell_n_serial * battery_params["cell_U_max"]
+    # # battery_r_int_curve = np.array(list(zip(battery_resistance_internal_data['SOC'], battery_resistance_internal_data[params['temp_R_int']])))
+    # # battery_ocv_charge_curve = np.array(list(zip(battery_ocv_charge_data['SOC'], battery_ocv_charge_data['OCV'])))
+    # # battery_ocv_discharge_curve = np.array(list(zip(battery_ocv_discharge_data['SOC'], battery_ocv_discharge_data['OCV'])))
+    # C_rate_max_ccs = truck_params['charging_power_max'][ChargerType.ccs.value] / truck_params['battery_capacity']
+    # C_rate_max_mcs = truck_params['charging_power_max'][ChargerType.mcs.value] / truck_params['battery_capacity']
+    # # C_rate_max_lpc = truck_params['charging_power_max'][2] / truck_params['battery_capacity']
+
+    # cell_n_total = math.ceil(truck_params['battery_capacity'] / (battery_params["cell_Q_nom"] * battery_params["cell_U_nom"]))
+    # cell_n_serial = math.floor(truck_params["vehicle_voltage"] * 1.25 / battery_params["cell_U_max"])
+    # cell_n_parallel = math.ceil(cell_n_total / cell_n_serial)
+    # Q_battery = cell_n_parallel * battery_params["cell_Q_nom"]
+    # U_battery_nominal = cell_n_serial * battery_params["cell_U_nom"]
+    # U_battery_min = cell_n_serial * battery_params["cell_U_min"]
+    # U_battery_max = cell_n_serial * battery_params["cell_U_max"]
     
 
-    # Charging curves scaled to max charging power
-    battery_charging_curve = np.array(list(zip(battery_charging_data['SOC'], battery_charging_data[params['charging_curve_ccs']] * C_rate_max_ccs, battery_charging_data[params['charging_curve_mcs']] * C_rate_max_mcs)))
+    # # Charging curves scaled to max charging power
+    # battery_charging_curve = np.array(list(zip(battery_charging_data['SOC'], battery_charging_data[params['charging_curve_ccs']] * C_rate_max_ccs, battery_charging_data[params['charging_curve_mcs']] * C_rate_max_mcs)))
 
-    # Acceleration distribution:
-    df_acceleration_distribution["lower"] = df_acceleration_distribution["speed_bin"].str.extract(r"\[(.*?),")[0].astype(float)
-    df_acceleration_distribution["upper"] = df_acceleration_distribution["speed_bin"].str.extract(r",(.*?)\)")[0].astype(float)
-    acceleration_distribution = np.array(list(zip(df_acceleration_distribution["lower"], df_acceleration_distribution["upper"], df_acceleration_distribution['avg_acc_pos'], df_acceleration_distribution['avg_acc_neg'])))
+    # # Acceleration distribution:
+    # df_acceleration_distribution["lower"] = df_acceleration_distribution["speed_bin"].str.extract(r"\[(.*?),")[0].astype(float)
+    # df_acceleration_distribution["upper"] = df_acceleration_distribution["speed_bin"].str.extract(r",(.*?)\)")[0].astype(float)
+    # acceleration_distribution = np.array(list(zip(df_acceleration_distribution["lower"], df_acceleration_distribution["upper"], df_acceleration_distribution['avg_acc_pos'], df_acceleration_distribution['avg_acc_neg'])))
 
     # Amount of requested BET
     number_bet = len(df_truck_tours)
 
-    # Maximum possible payload
-    payload_max = truck_params['vehicle_mass_max'] - (truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty'])
+    # # Maximum possible payload
+    # payload_max = truck_params['vehicle_mass_max'] - (truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty'])
     
     # Calculate the routes for the trucks using GraphHopper (Europe OSM on workstation)
     # No local graph needed - GraphHopper works directly with coordinates
     n_workers = params.get('n_workers_routing', 10)  # Default to 10 parallel workers
     batch_size = params.get('routing_batch_size', 2000)  # Default batch size
-    bet_initialization_enable_routing = params.get('bet_initialization_enable_routing', True)
     bet_initialization_enable_route_processing = params.get('bet_initialization_enable_route_processing', True)
 
     
@@ -288,6 +297,9 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
     orig_to_new = {orig: new for new, orig in enumerate(valid_tour_indices)}
 
     # Extract arrays/slices from filtered df_truck_tours for later use
+    vehicle_profile = df_truck_tours['vehicle_profile'].tolist()
+    battery_cell_type = df_truck_tours['battery_cell_type'].tolist()
+    vehicle_voltage = df_truck_tours['vehicle_voltage'].tolist()
     payload = df_truck_tours['payload'].astype(float).to_numpy()
     consumption_parametrization = df_truck_tours['consumption_parametrization'].to_numpy()    # kWh/km
     velocity_avg = df_truck_tours['velocity_avg'].astype(float).to_numpy()  # m/s
@@ -309,81 +321,86 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
         positions = [orig_to_new[int(x)] for x in cdf['orig_index'].tolist()]
 
         # Slices from filtered df_truck_tours for these positions
-        start_time_slice = [start_time[pos] for pos in positions]
-        payload_slice = [payload[pos] for pos in positions]
-        time_driving_initial_slice = [time_driving_initial[pos] for pos in positions]
-        time_driving_total_initial_slice = [time_driving_total_initial[pos] for pos in positions]
-        soc_initial_slice = [soc_initial[pos] for pos in positions]
-        velocity_avg_slice = [velocity_avg[pos] for pos in positions]
+        # vehicle_profile_slice = [vehicle_profile[pos] for pos in positions]
+        # start_time_slice = [start_time[pos] for pos in positions]
+        # payload_slice = [payload[pos] for pos in positions]
+        # time_driving_initial_slice = [time_driving_initial[pos] for pos in positions]
+        # time_driving_total_initial_slice = [time_driving_total_initial[pos] for pos in positions]
+        # soc_initial_slice = [soc_initial[pos] for pos in positions]
+        # velocity_avg_slice = [velocity_avg[pos] for pos in positions]
 
         df_chunk_out = pd.DataFrame({
             'agent_id': list(range(global_agent_counter, global_agent_counter + n_rows)),
-            'start_time': start_time_slice,
+            'vehicle_profile': [vehicle_profile[pos] for pos in positions],
+            'battery_cell_type': [battery_cell_type[pos] for pos in positions],
+            'vehicle_voltage': [vehicle_voltage[pos] for pos in positions],
+            'start_time': [start_time[pos] for pos in positions],
             'origin_location': list(zip(cdf['origin_lon'].tolist(), cdf['origin_lat'].tolist())),
             'destination_location': list(zip(cdf['dest_lon'].tolist(), cdf['dest_lat'].tolist())),
             'distance_before_entry': [distance_before_entry[pos] for pos in positions],
             'distance_after_exit': [distance_after_exit[pos] for pos in positions],
             'route_segments': cdf['route_segments_json'].tolist(),
             'distance_to_destination': cdf['route_length_m'].tolist(),
-            'total_day_driving_time': time_driving_total_initial_slice,
-            'time_driving': time_driving_initial_slice,
-            'soc': soc_initial_slice,
-            'velocity_avg': velocity_avg_slice,
-            'payload': payload_slice
+            'total_day_driving_time': [time_driving_total_initial[pos] for pos in positions],
+            'time_driving': [time_driving_initial[pos] for pos in positions],
+            'soc': [soc_initial[pos] for pos in positions],
+            'velocity_avg': [velocity_avg[pos] for pos in positions],
+            'payload': [payload[pos] for pos in positions],
+            'consumption_parametrization': [consumption_parametrization[pos] for pos in positions]
         })
 
         # Add repeated/static fields
-        df_chunk_out['battery_properties'] = [[truck_params['battery_capacity'], truck_params['efficiency_charging'], cell_n_total, cell_n_parallel, cell_n_serial, Q_battery, U_battery_nominal, U_battery_min, U_battery_max, battery_params['cell_Q_nom'], battery_params['cell_U_nom'], battery_params['cell_U_min'], battery_params['cell_U_max'], C_rate_max_ccs, C_rate_max_mcs]] * n_rows
-        df_chunk_out['charging_curve'] = [json.dumps(battery_charging_curve.tolist()) for _ in range(n_rows)]
-        df_chunk_out['charging_power_max'] = [truck_params['charging_power_max']] * n_rows
-        df_chunk_out['mass'] = [truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty']] * n_rows
-        df_chunk_out['payload_max'] = [payload_max] * n_rows
-        # df_chunk_out['electric_machine_map'] = [json.dumps(max_torque_array.tolist()) for _ in range(n_rows)]
-        df_chunk_out['efficiency_charging'] = [truck_params['efficiency_charging']] * n_rows
-        df_chunk_out['efficiency_drivetrain'] = [truck_params['efficiency_drivetrain']] * n_rows
-        df_chunk_out['power_em_max'] = [[truck_params['power_em_continuous'], truck_params['power_em_peak']]] * n_rows
-        df_chunk_out['power_aux_consumers'] = [truck_params['power_aux_consumers']] * n_rows
-        df_chunk_out['acceleration_distribution'] = [json.dumps(acceleration_distribution.tolist()) for _ in range(n_rows)]
-        # df_chunk_out['battery_resistance_internal'] = [json.dumps(battery_r_int_curve.tolist()) for _ in range(n_rows)]
-        # df_chunk_out['battery_charge_ocv'] = [json.dumps(battery_ocv_charge_curve.tolist()) for _ in range(n_rows)]
-        # df_chunk_out['battery_discharge_ocv'] = [json.dumps(battery_ocv_discharge_curve.tolist()) for _ in range(n_rows)]
-        df_chunk_out['velocity_max'] = [truck_params['velocity_max']] * n_rows
-        df_chunk_out['height'] = [truck_params['vehicle_height']] * n_rows
-        df_chunk_out['width'] = [truck_params['vehicle_width']] * n_rows
-        df_chunk_out['length'] = [truck_params['vehicle_length']] * n_rows
-        df_chunk_out['c_w'] = [truck_params['c_w']] * n_rows
-        df_chunk_out['c_rr'] = [truck_params['c_rr']] * n_rows
-        df_chunk_out['rotational_mass_factor'] = [truck_params['rotational_mass_factor']] * n_rows
-        # df_chunk_out['behaviour_intelligence'] = [params['bet_behaviour_intelligence']] * n_rows
-        # df_chunk_out['bet_reservation_strategy'] = [params['bet_reservation_strategy']] * n_rows
-        # df_chunk_out['reservation_policy'] = [params['reservation_policy']] * n_rows
-        # df_chunk_out['charging_contract'] = [params['charging_contract']] * n_rows
-        # df_chunk_out['charger_plugging_time'] = [[params['charger_plugging_in_time'], params['charger_plugging_out_time']]] * n_rows
-        # df_chunk_out['pausing_regulation'] = [[params['driving_time_max_day'] * 60 * 60, params['driving_time_max_without_break'] * 60 * 60, params['pausing_time_full'] * 60 * 60, params['pausing_time_split_first'] * 60 * 60, params['pausing_time_split_second'] * 60 * 60, params['overnight_time_break_min'] * 60 * 60]] * n_rows
-        # df_chunk_out['time_of_day'] = [datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S")] * n_rows
-        # df_chunk_out['activity'] = [params['initial_activity']] * n_rows
-        # df_chunk_out['arrival'] = [-1] * n_rows
-        # df_chunk_out['activity_goal'] = [params['initial_activity_goal']] * n_rows
-        # df_chunk_out['traveled_distance'] = [0.0] * n_rows
-        # df_chunk_out['time_to_goal'] = [0.0] * n_rows
-        # df_chunk_out['time_parking'] = [0.0] * n_rows
-        # df_chunk_out['time_charging'] = [0.0] * n_rows
-        # df_chunk_out['time_queueing'] = [0.0] * n_rows
-        # df_chunk_out['time_resting'] = [0.0] * n_rows
-        # df_chunk_out['time_idling'] = [0.0] * n_rows
-        # df_chunk_out['charging_power'] = [0.0] * n_rows
-        # df_chunk_out['velocity'] = [0.0] * n_rows
-        df_chunk_out['consumption_parametrization'] = [consumption_parametrization[pos] for pos in positions]
-        # df_chunk_out['eta'] = [0.0] * n_rows
-        # df_chunk_out['soc_min'] = [params['soc_min']] * n_rows
-        # df_chunk_out['soc_destination'] = [params['soc_destination']] * n_rows
-        # df_chunk_out['soh'] = [params['soh_initial']] * n_rows
-        # df_chunk_out['soc_goal'] = [params['soc_goal_charging']] * n_rows
-        # df_chunk_out['charging_stats'] = [[preferred_charger_type, -1, -1, -1]] * n_rows
-        # df_chunk_out['charge_price_accept'] = [params['charge_price_accept']] * n_rows
-        # df_chunk_out['charging_break_duration_accept'] = [params['charging_break_duration_accept']] * n_rows
-        # df_chunk_out['pausing_goal'] = [params['pausing_goal']] * n_rows
-        # df_chunk_out['preferred_charger_type'] = [preferred_charger_type] * n_rows
+        # df_chunk_out['battery_properties'] = [[truck_params['battery_capacity'], truck_params['efficiency_charging'], cell_n_total, cell_n_parallel, cell_n_serial, Q_battery, U_battery_nominal, U_battery_min, U_battery_max, battery_params['cell_Q_nom'], battery_params['cell_U_nom'], battery_params['cell_U_min'], battery_params['cell_U_max'], C_rate_max_ccs, C_rate_max_mcs]] * n_rows
+        # df_chunk_out['consumption_parametrization'] = [consumption_parametrization[pos] for pos in positions]
+        # df_chunk_out['charging_curve'] = [json.dumps(battery_charging_curve.tolist()) for _ in range(n_rows)]
+        # df_chunk_out['charging_power_max'] = [truck_params['charging_power_max']] * n_rows
+        # df_chunk_out['mass'] = [truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty']] * n_rows
+        # df_chunk_out['payload_max'] = [payload_max] * n_rows
+        # # df_chunk_out['electric_machine_map'] = [json.dumps(max_torque_array.tolist()) for _ in range(n_rows)]
+        # df_chunk_out['efficiency_charging'] = [truck_params['efficiency_charging']] * n_rows
+        # df_chunk_out['efficiency_drivetrain'] = [truck_params['efficiency_drivetrain']] * n_rows
+        # df_chunk_out['power_em_max'] = [[truck_params['power_em_continuous'], truck_params['power_em_peak']]] * n_rows
+        # df_chunk_out['power_aux_consumers'] = [truck_params['power_aux_consumers']] * n_rows
+        # df_chunk_out['acceleration_distribution'] = [json.dumps(acceleration_distribution.tolist()) for _ in range(n_rows)]
+        # # df_chunk_out['battery_resistance_internal'] = [json.dumps(battery_r_int_curve.tolist()) for _ in range(n_rows)]
+        # # df_chunk_out['battery_charge_ocv'] = [json.dumps(battery_ocv_charge_curve.tolist()) for _ in range(n_rows)]
+        # # df_chunk_out['battery_discharge_ocv'] = [json.dumps(battery_ocv_discharge_curve.tolist()) for _ in range(n_rows)]
+        # df_chunk_out['velocity_max'] = [truck_params['velocity_max']] * n_rows
+        # df_chunk_out['height'] = [truck_params['vehicle_height']] * n_rows
+        # df_chunk_out['width'] = [truck_params['vehicle_width']] * n_rows
+        # df_chunk_out['length'] = [truck_params['vehicle_length']] * n_rows
+        # df_chunk_out['c_w'] = [truck_params['c_w']] * n_rows
+        # df_chunk_out['c_rr'] = [truck_params['c_rr']] * n_rows
+        # df_chunk_out['rotational_mass_factor'] = [truck_params['rotational_mass_factor']] * n_rows
+        # # df_chunk_out['behaviour_intelligence'] = [params['bet_behaviour_intelligence']] * n_rows
+        # # df_chunk_out['bet_reservation_strategy'] = [params['bet_reservation_strategy']] * n_rows
+        # # df_chunk_out['reservation_policy'] = [params['reservation_policy']] * n_rows
+        # # df_chunk_out['charging_contract'] = [params['charging_contract']] * n_rows
+        # # df_chunk_out['charger_plugging_time'] = [[params['charger_plugging_in_time'], params['charger_plugging_out_time']]] * n_rows
+        # # df_chunk_out['pausing_regulation'] = [[params['driving_time_max_day'] * 60 * 60, params['driving_time_max_without_break'] * 60 * 60, params['pausing_time_full'] * 60 * 60, params['pausing_time_split_first'] * 60 * 60, params['pausing_time_split_second'] * 60 * 60, params['overnight_time_break_min'] * 60 * 60]] * n_rows
+        # # df_chunk_out['time_of_day'] = [datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S")] * n_rows
+        # # df_chunk_out['activity'] = [params['initial_activity']] * n_rows
+        # # df_chunk_out['arrival'] = [-1] * n_rows
+        # # df_chunk_out['activity_goal'] = [params['initial_activity_goal']] * n_rows
+        # # df_chunk_out['traveled_distance'] = [0.0] * n_rows
+        # # df_chunk_out['time_to_goal'] = [0.0] * n_rows
+        # # df_chunk_out['time_parking'] = [0.0] * n_rows
+        # # df_chunk_out['time_charging'] = [0.0] * n_rows
+        # # df_chunk_out['time_queueing'] = [0.0] * n_rows
+        # # df_chunk_out['time_resting'] = [0.0] * n_rows
+        # # df_chunk_out['time_idling'] = [0.0] * n_rows
+        # # df_chunk_out['charging_power'] = [0.0] * n_rows
+        # # df_chunk_out['velocity'] = [0.0] * n_rows
+        # # df_chunk_out['eta'] = [0.0] * n_rows
+        # # df_chunk_out['soc_min'] = [params['soc_min']] * n_rows
+        # # df_chunk_out['soc_destination'] = [params['soc_destination']] * n_rows
+        # # df_chunk_out['soh'] = [params['soh_initial']] * n_rows
+        # # df_chunk_out['soc_goal'] = [params['soc_goal_charging']] * n_rows
+        # # df_chunk_out['charging_stats'] = [[preferred_charger_type, -1, -1, -1]] * n_rows
+        # # df_chunk_out['charge_price_accept'] = [params['charge_price_accept']] * n_rows
+        # # df_chunk_out['charging_break_duration_accept'] = [params['charging_break_duration_accept']] * n_rows
+        # # df_chunk_out['pausing_goal'] = [params['pausing_goal']] * n_rows
+        # # df_chunk_out['preferred_charger_type'] = [preferred_charger_type] * n_rows
 
         # Write or append to Parquet
         table = pa.Table.from_pandas(df_chunk_out)
@@ -410,7 +427,7 @@ def create_bet_df(transformer, transformer_reverse, params, truck_params, batter
     
 
 
-def create_truck_population(df, df_payload_distribution, avg_velocity_bins, start_time_dist_df, params):    
+def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload_distribution, avg_velocity_bins, start_time_dist_df, params):    
     # Filter for not empty rows and minimum route length
     # df_transport_population = df[(df['Trips'] != 0) & (df['Passes_SimArea'] == True) & ((df['Route_Length']) >= params["min_route_distance"] * 1000)].copy()
     df_transport_population = df[(df['num_tours_total'] != 0) & (df['passes_simarea'] == True) & ((df['route_length_in_area']) >= params["min_route_distance"] * 1000)].copy()
@@ -438,6 +455,13 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
         print("Requested amount of BET (n_bet) is too large for the number of BET in the specified area. Reducing it to maximum BETs in the area: ", total_trips_per_day)
     sampled_indices = np.random.choice(expanded_idx, size=n_bet, replace=False)
     df_valid_sampled = df_transport_population_day.loc[sampled_indices].reset_index(drop=True)
+
+    # Randomly assign vehicle profiles to tours
+    vehicle_profile_names = list(vehicle_profiles.keys())
+    if len(vehicle_profiles) > 1:
+        df_valid_sampled['vehicle_profile'] = np.random.choice(vehicle_profile_names, size=len(df_valid_sampled))
+    else:
+        df_valid_sampled['vehicle_profile'] = vehicle_profile_names[0]
 
     # # Use only entries with positive remaining counts to avoid negative probabilities
     # selected_indices = []
@@ -485,8 +509,10 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
     gc.collect()
     '''
 
+    df_valid_sampled = df_valid_sampled.join(vehicle_profile_df, on="vehicle_profile")
+
     # Calculate payload distribution and select randomly from that bimodal distribution
-    payload_array = _generate_payload_distribution(df_valid_sampled, df_payload_distribution, params)
+    df_valid_sampled = _generate_payload_distribution(df_valid_sampled, df_payload_distribution, params)
 
     # # Plot the histogram
     # plt.figure(figsize=(6, 4))
@@ -511,9 +537,12 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
     #       -> Highway: con_highway(GVW) = 0.371904469 kWh/km + 0.024356869*GVW
     #       -> Urban:   con_urban(GVW) = con_highway(GVW) * 2/3 = (0.371904469 kWh/km + 0.024356869*GVW) * 2/3
     # consumption_parametrization_m = (truck_params['consumption_parametrization'] + truck_params['consumption_dependency_payload'] * (payload_array - (truck_params['consumption_parametrization_mass'] - (truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty'])))) / 1000 # kWh/m
+    
+    consumption_parametrization_highway = (df_valid_sampled['consumption_zero_mass'] + df_valid_sampled['consumption_slope_mass'] * (df_valid_sampled['payload'] + df_valid_sampled['mass_empty'])) / 1000
+    consumption_parametrization_urban = consumption_parametrization_highway * df_valid_sampled['consumption_urban_factor']
+    # consumption_parametrization_highway = (truck_params['consumption_zero_mass'] + truck_params['consumption_slope_mass'] * (payload_array + truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty'])) / 1000 # kWh/m
+    # consumption_parametrization_urban = consumption_parametrization_highway * truck_params['consumption_urban_factor']
 
-    consumption_parametrization_highway = (truck_params['consumption_zero_mass'] + truck_params['consumption_slope_mass'] * (payload_array + truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty'])) / 1000 # kWh/m
-    consumption_parametrization_urban = consumption_parametrization_highway * truck_params['consumption_urban_factor']
     # Build per-sample [urban, highway] consumption parametrization in kWh/m
     # `consumption_parametrization_highway` and `consumption_parametrization_urban` are arrays
     # (kWh/m) computed above; combine them into a list of [urban, highway] pairs
@@ -587,9 +616,16 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
         route_length_in_area = float(row["route_length_in_area"])
         distance_before_entry = float(row["distance_before_area_entry"])
         distance_after_exit = float(row["distance_after_area_exit"])
+        payload = float(row["payload"])
+        vehicle_profile = row["vehicle_profile"]
+        battery_cell_type = row["battery_cell_type"]
+        vehicle_voltage = float(row["vehicle_voltage"])
 
         # Append to the global list
         route_data_list.append({
+            'vehicle_profile': vehicle_profile,
+            'battery_cell_type': battery_cell_type,
+            'vehicle_voltage': vehicle_voltage,
             'start_time': start_time,
             'time_driving_initial': time_driving_initial,
             'time_driving_total_initial': time_driving_total_initial,
@@ -600,7 +636,7 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
             'origin_location_lat': origin_lat,
             'destination_location_lon': dest_lon,
             'destination_location_lat': dest_lat,
-            'payload': payload_array[i],
+            'payload': payload,
             'consumption_parametrization': consumption_param, # kWh/km
             'velocity_avg': velocity_avg_param,  # m/s
             'route_length_in_area': route_length_in_area,
@@ -614,8 +650,11 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
 def _generate_payload_distribution(df_valid_sampled, df_payload_distribution, params):
     ## Calculate payload, based on bimodal distribution (empty tours and full tours)
     # Maximum payload of the truck
-    max_payload = truck_params['vehicle_mass_max'] - (truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty'])
-    min_payload = params["min_payload"]
+    # max_payload = truck_params['vehicle_mass_max'] - (truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty'])
+    # min_payload = params["min_payload"]
+
+    # Maximum payload of the truck
+    # payload_max = df_valid_sampled.payload_max
 
     # Parse low and high
     df_payload_distribution["low"] = df_payload_distribution["Streckenlaenge"].str.extract(r"(\d+)").astype(float) * 1000
@@ -651,6 +690,45 @@ def _generate_payload_distribution(df_valid_sampled, df_payload_distribution, pa
                                             how="left"
                                             )
 
+
+    # group by origin-destination pair and apply the loaded or unoaded tour sampling based on the probability of a loaded tour based on origin-destination pair and distance container
+    def assign_loaded(group):
+        n_loaded = int(group["num_tours_loaded"].iloc[0])
+        n = len(group)
+        n_loaded = min(n_loaded, n)
+        # create exactly n_loaded True values
+        loaded_flags = np.array([True] * n_loaded + [False] * (n - n_loaded))
+
+        # randomize assignment across rows
+        np.random.shuffle(loaded_flags)
+        group = group.copy()
+        group["is_loaded"] = loaded_flags
+        return group
+    
+    loaded_tours = (df_valid_sampled.groupby(["origin_region", "destination_region"], group_keys=False).apply(assign_loaded))
+    df_valid_sampled["is_loaded"] = loaded_tours["is_loaded"]
+    
+    # probability_loaded = np.where(df_valid_sampled["num_tours_total"] > 0, df_valid_sampled["num_tours_loaded"] / df_valid_sampled["num_tours_total"], 0.0)
+    # df_valid_sampled["is_loaded"] = np.random.rand(len(df_valid_sampled)) < probability_loaded
+    
+    df_valid_sampled["payload"] = df_valid_sampled.apply(lambda row: np.random.normal(row["payload_mean"], row["st_deviation"]) if row["is_loaded"] else 0.0, axis=1)
+    df_valid_sampled["payload"] = df_valid_sampled["payload"].clip(lower=0.0, upper=df_valid_sampled["payload_max"])  # Ensure no negative payloads and not exceeding max
+    # df_valid_sampled["payload"] = df_valid_sampled["payload"].clip(upper=df_valid_sampled["payload_max"])  # Ensure payload does not exceed max
+
+    return df_valid_sampled
+
+#     samples_grouped = (
+#         df[["origin", "destination", "num_tours_loaded", "num_tours_total"]]
+#         .drop_duplicates()
+#         .assign(
+#             p=lambda x: x["num_tours_loaded"] / x["num_tours_total"],
+#             is_loaded_tour=lambda x: np.random.rand(len(x)) < x["p"]
+#         )
+#         .drop(columns="p")
+# )
+#     df_valid_sampled = df_valid_sampled.groupby(['origin_region', 'destination_region']).
+
+    '''
     payloads = []
 
     for row in df_valid_sampled.itertuples(index=False):
@@ -659,7 +737,7 @@ def _generate_payload_distribution(df_valid_sampled, df_payload_distribution, pa
         if row.num_tours_total <= 0:
             payloads.append(0.0)
             continue
-
+        
         # Probability of loaded tour
         p_loaded = row.num_tours_loaded / row.num_tours_total
 
@@ -680,7 +758,8 @@ def _generate_payload_distribution(df_valid_sampled, df_payload_distribution, pa
                 row.payload_mean,
                 row.st_deviation
             )
-            payload = max(payload, 0.0)
+            # Truncate payload to max_payload or min_payload
+            payload = min(max(payload, 0.0), payload_max)
 
         else:
             df_valid_sampled.loc[od_mask, 'num_tours_unloaded'] -= 1
@@ -692,7 +771,7 @@ def _generate_payload_distribution(df_valid_sampled, df_payload_distribution, pa
     payloads = np.array(payloads)
 
     return payloads
-
+    '''
 
     
     # # print(df_valid_sampled["distance_container"].value_counts())
@@ -779,7 +858,8 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
     pre_route_state = []  #[time_total_before_entry, initial_soc]
     # velocity_avg = params["velocity_avg"] / 3.6
     # consumption_parametrization_m = truck_params['consumption_parametrization'] / 1000  # kWh/m
-    battery_capacity = truck_params["battery_capacity"]
+    # battery_capacity = truck_params["battery_capacity"]
+    # battery_capacity = df["battery_capacity"]
     # # Assume 9h allowed driving per day and 4.5h driving at once with a necessary break of 45min 
     # max_dist_per_day = velocity_avg * params['driving_time_max_day'] * 60 * 60
     # dist_drivable_without_break = velocity_avg * params['driving_time_max_without_break'] * 60 * 60
@@ -790,15 +870,15 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
     delta_t = params['dt']
     idx_row = 0
     
-    for dist in df['distance_before_area_entry']:
+    for idx_row, dist in df['distance_before_area_entry'].items():
         velocity_avg = df.iloc[idx_row]['avg_velocity']
         # Assume 9h allowed driving per day and 4.5h driving at once with a necessary break of 45min 
         dist_drivable_without_break_day = velocity_avg * params['driving_time_max_day'] * 60 * 60
         dist_drivable_without_break = velocity_avg * params['driving_time_max_without_break'] * 60 * 60
         # consumption_parametrization_m = truck_params['consumption_parametrization'] / 1000  # kWh/m
         consumption_parametrization = consumption_parametrization_m[idx_row]
-        dist_drivable_without_charging_initial = ((soc_initial - soc_min_preprocess) * battery_capacity) / consumption_parametrization
-        dist_drivable_without_charging_onroute = ((soc_goal_charging_preprocess - soc_min_preprocess) * battery_capacity) / consumption_parametrization
+        dist_drivable_without_charging_initial = ((soc_initial - soc_min_preprocess) * df["battery_capacity"][idx_row]) / consumption_parametrization
+        dist_drivable_without_charging_onroute = ((soc_goal_charging_preprocess - soc_min_preprocess) * df["battery_capacity"][idx_row]) / consumption_parametrization
 
         local_soc_initial = soc_initial
         if dist == 0.0: #dist is None or 0.0
@@ -826,13 +906,13 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
                     # print(f"Driving time total before entry: {time_driving_total_before_entry/3600}, driving time before entry: {time_driving_before_entry/3600}.")
                     time_total_before_entry = time_driving_total_before_entry + pausing_time_full
                     # Assume always fully recharged within every break
-                    local_soc_initial = soc_goal_charging_preprocess - ((dist - dist_drivable_without_break) * consumption_parametrization / battery_capacity)
+                    local_soc_initial = soc_goal_charging_preprocess - ((dist - dist_drivable_without_break) * consumption_parametrization / df["battery_capacity"][idx_row])
 
                 else:
                     time_driving_before_entry = dist / velocity_avg
                     time_driving_total_before_entry = time_driving_before_entry
                     time_total_before_entry = time_driving_before_entry
-                    local_soc_initial = soc_initial - (dist * consumption_parametrization / battery_capacity)
+                    local_soc_initial = soc_initial - (dist * consumption_parametrization / df["battery_capacity"][idx_row])
 
             elif dist_drivable_without_break >= dist_drivable_without_charging_initial:
                 # Initial charging break is the limiting factor
@@ -841,7 +921,7 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
                     time_driving_total_before_entry = time_driving_before_entry
                     time_total_before_entry = time_driving_before_entry
                     # print(f"Driving time total before entry: {time_driving_total_before_entry/3600}, driving time before entry: {time_driving_before_entry/3600}.")
-                    local_soc_initial = soc_initial - (dist * consumption_parametrization / battery_capacity)
+                    local_soc_initial = soc_initial - (dist * consumption_parametrization / df["battery_capacity"][idx_row])
                 
                 else:
                     dist_remaining = dist - dist_drivable_without_charging_initial
@@ -868,7 +948,7 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
                             time_total_before_entry += pausing_time_full + (dist_remaining / velocity_avg)
                             break
                     
-                    local_soc_initial = soc_goal_charging_preprocess - (dist_remaining * consumption_parametrization / battery_capacity)
+                    local_soc_initial = soc_goal_charging_preprocess - (dist_remaining * consumption_parametrization / df["battery_capacity"][idx_row])
 
             time_global_spent_before_entry += time_total_before_entry
             time_driving_before_entry = round(time_driving_before_entry / delta_t) * delta_t
@@ -1000,7 +1080,71 @@ def process_multiday_simulation(bet_agents_path, bet_agents_output_path, number_
     return
 
 
-def get_input_files(params, battery_params, transformer):
+def get_input_files(params, transformer, truck_profiles):
+    print("Loading truck profiles...")
+    try:
+        if truck_profiles is not None and len(truck_profiles) > 0:
+            vehicle_profiles = {}
+            for profile in truck_profiles:
+                profile_path = os.path.join(params["truck_profiles_path"], profile + ".yaml")
+                with open(profile_path, 'r') as truck_file:
+                    profile_data = yaml.safe_load(truck_file)
+                
+                vehicle_profiles[profile] = VehicleClass(
+                        height=profile_data['vehicle_height'],
+                        width=profile_data['vehicle_width'],
+                        length=profile_data['vehicle_length'],
+                        c_w=profile_data['c_w'],
+                        c_rr=profile_data['c_rr'],
+                        rotational_mass_factor=profile_data['rotational_mass_factor'],
+                        mass_empty=profile_data['vehicle_mass_empty']+profile_data['trailer_mass_empty'],
+                        mass_max=profile_data['vehicle_mass_max'],
+                        payload_max=profile_data['vehicle_mass_max'] - (profile_data['vehicle_mass_empty'] + profile_data['trailer_mass_empty']),
+                        consumption_zero_mass=profile_data['consumption_zero_mass'],
+                        consumption_slope_mass=profile_data['consumption_slope_mass'],
+                        consumption_urban_factor=profile_data['consumption_urban_factor'],
+                        battery_capacity=profile_data['battery_capacity'],
+                        n_battery_packs=profile_data['n_battery_packs'],
+                        charging_power_max=profile_data['charging_power_max'],
+                        mcs_enabled=profile_data['mcs_enabled'],
+                        efficiency_charging=profile_data['efficiency_charging'],
+                        efficiency_drivetrain=profile_data['efficiency_drivetrain'],
+                        power_em_continuous=profile_data['power_em_continuous'],
+                        power_em_max=profile_data['power_em_max'],
+                        power_aux_consumers=profile_data['power_aux_consumers'],
+                        velocity_max=profile_data['velocity_max'],
+                        battery_cell_type=profile_data['battery_cell_type'],
+                        vehicle_voltage=profile_data['vehicle_voltage'],
+                        # cccv_ccs=None, #profile_data['cccv_ccs'],
+                        # cccv_mcs=None, #profile_data['cccv_mcs'],
+                        # cccv_lpc=None, #profile_data['cccv_lpc'],
+                        acceleration_distribution=None #profile_data['acceleration_distribution']
+                    )
+        print("Loaded truck profiles successfully.")
+    except Exception as e:
+        print(f"Error loading truck profiles: {e}")
+        print("The chosen truck profiles could not be loaded.")
+        # Kill the simulation if the truck profiles cannot be loaded, as the vehicle properties are essential for the simulation
+        sys.exit(1)
+
+    vehicle_profile_df = (pd.DataFrame.from_dict({k: vars(v) for k, v in vehicle_profiles.items()}, orient="index"))
+
+    # ## Import battery properties
+    # try:
+    #     if battery_profile is not None and len(battery_profile) > 0:
+    #         battery_profiles = {}
+    #         for profile in battery_profile:
+    #             profile_path = os.path.join(params["battery_profiles_path"], profile + ".yaml")
+    #             battery_profiles[profile] = BatteryModelSimple(profile_path)
+
+    # except Exception as e:
+    #     print(f"Error loading battery profiles: {e}")
+    #     print("Please provide minimum 1 valid battery profiles. The battery properties are essential for the simulation.")
+    #     # Kill the simulation if the battery profiles cannot be loaded, as the battery properties are essential for the simulation
+    #     sys.exit(1)
+
+
+
     # Import BET population initialization data
     bet_population_initialization = pd.read_csv(params['data_bet_population_initialization'], index_col=0)
     # Import start time distribution for the BET
@@ -1014,12 +1158,6 @@ def get_input_files(params, battery_params, transformer):
     
     # Import powertrain efficiency map
     powertrain_efficiency_map = pd.read_csv(params['powertrain_efficiency_map'], header=0)
-
-    # Import Battery properties
-    battery_resistance_internal_data = pd.read_csv(battery_params['R_int'], header=0)
-    battery_ocv_charge_data = pd.read_csv(battery_params['OCV_charge'], header=0)
-    battery_ocv_discharge_data = pd.read_csv(battery_params['OCV_discharge'], header=0)
-    battery_charging_data = pd.read_csv(battery_params['CCCV'], header=0)
     
     ## Charging Infrastructure Data
     # Import general charging infrastructure data
@@ -1061,35 +1199,37 @@ def get_input_files(params, battery_params, transformer):
             "avg_speed": row["avg_speed_kmh"] / 3.6     # in m/s
         })
 
-    return df_charging_infrastructure, gdf_sim_geoseries, powertrain_efficiency_map, battery_resistance_internal_data, battery_ocv_charge_data, battery_ocv_discharge_data, battery_charging_data, bet_population_initialization, df_payload_distribution, df_acceleration_distribution, avg_velocity_bins, start_time_dist_df, gdf_nuts_filtered
+    return df_charging_infrastructure, gdf_sim_geoseries, powertrain_efficiency_map, bet_population_initialization, df_payload_distribution, df_acceleration_distribution, avg_velocity_bins, start_time_dist_df, gdf_nuts_filtered, vehicle_profiles, vehicle_profile_df
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog='Model Initialization', description="Creates lists and preliminary files for the agent simulation.")
-    parser.add_argument("--config", required=True)
+    parser.add_argument("--config", required=True, help="Path to the YAML configuration file.")
+    parser.add_argument("--vehicle_profile", required=True, nargs="+", choices=["man_etgx", "daimler_eactros", "volvo_fhelectric", "scania_45r"], help="One or more truck profiles to use.")
+    # parser.add_argument("--battery_profile", nargs="+", choices=["battery_standard"], help="One or more battery models to use for the BET agents.")
     args = parser.parse_args()
 
     # with open("configs/model_parameters.yaml", 'r') as file:
     with open(args.config, 'r') as file:
         params = yaml.safe_load(file)
-    with open(params["truck_params"], 'r') as truck_file:
-        truck_params = yaml.safe_load(truck_file)
-    with open(params["battery_properties"], 'r') as battery_file:
-        battery_params = yaml.safe_load(battery_file)   
+    # with open(params["truck_params"], 'r') as truck_file:
+    #     truck_params = yaml.safe_load(truck_file)
+    # with open(params["battery_properties"], 'r') as battery_file:
+    #     battery_params = yaml.safe_load(battery_file)   
     transformer = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True)
     transformer_reverse = Transformer.from_crs("EPSG:3035", "EPSG:4326", always_xy=True)
 
     # Get the input files and convert them to metric european crs EPSG:3035
     print("Loading input files...")
-    df_charging_infrastructure, gdf_sim_geoseries, powertrain_efficiency_map, battery_resistance_internal_data, battery_ocv_charge_data, battery_ocv_discharge_data, battery_charging_data, bet_population_initialization, df_payload_distribution, df_acceleration_distribution, avg_velocity_bins, start_time_dist_df, gdf_nuts_filtered = get_input_files(params, battery_params, transformer)
+    df_charging_infrastructure, gdf_sim_geoseries, powertrain_efficiency_map, bet_population_initialization, df_payload_distribution, df_acceleration_distribution, avg_velocity_bins, start_time_dist_df, gdf_nuts_filtered, vehicle_profiles, vehicle_profile_df = get_input_files(params, transformer, args.vehicle_profile)
 
     print("Creating BETs with timetable and payload depending of demanded number of BET...")
-    df_truck_tours_simulation = create_truck_population(bet_population_initialization, df_payload_distribution, avg_velocity_bins, start_time_dist_df, params)
+    df_truck_tours_simulation = create_truck_population(vehicle_profiles, vehicle_profile_df, bet_population_initialization, df_payload_distribution, avg_velocity_bins, start_time_dist_df, params)
     df_truck_tours_simulation.to_csv(utils.find_free_filename("data/initialization/truck_tours_simarea/df_truck_tours_simulation.csv"))
 
     print("Creating BET population...")
     # No local graph needed - GraphHopper on workstation has full Europe OSM data
-    create_bet_df(transformer, transformer_reverse, params, truck_params, battery_params, df_charging_infrastructure, df_truck_tours_simulation, powertrain_efficiency_map, battery_resistance_internal_data, battery_ocv_charge_data, battery_ocv_discharge_data, battery_charging_data, df_acceleration_distribution, gdf_nuts_filtered) #em_trq, em_rpm, powertrain_efficiency_map)
+    create_bet_df(transformer, transformer_reverse, params, df_charging_infrastructure, df_truck_tours_simulation)
 
     # If multiday is enabled: Load the created dataframe, copy its entries for the number of simulated days and adjust start times accordingly
     if params['simulate_number_of_days'] is not None and params['simulate_number_of_days'] > 1:
