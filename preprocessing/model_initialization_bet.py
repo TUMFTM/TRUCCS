@@ -1232,7 +1232,7 @@ if __name__ == "__main__":
         print("Creating multiday BET population...")
         bet_agents_path = params['bet_list']
         # Add suffix to output path (_multiday):
-        bet_agents_output_path = bet_agents_path.replace(".parquet", f"_multiday.parquet")
+        bet_agents_output_path = params['bet_list_next_day']    #bet_agents_path.replace(".parquet", f"_multiday.parquet")
         # bet_agents_output_path = utils.find_free_filename(params['bet_list'])
         process_multiday_simulation(bet_agents_path, bet_agents_output_path, number_of_days=params['simulate_number_of_days'])
     
