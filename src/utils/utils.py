@@ -1,4 +1,10 @@
+import ast
+import json
 from pathlib import Path
+from enum import Enum as PyEnum
+from collections import deque
+import numpy as np
+import pandas as pd
 
 def find_free_filename(file_path: str) -> Path:
     """
@@ -22,3 +28,29 @@ def find_free_filename(file_path: str) -> Path:
     new_path.parent.mkdir(parents=True, exist_ok=True)
 
     return new_path
+
+# Helper to parse values that may be stored as native lists/arrays in parquet
+def _parse_value(v):
+    if isinstance(v, (list, tuple, np.ndarray)):
+        return v
+    if isinstance(v, str):
+        try:
+            return json.loads(v)
+        except Exception:
+            try:
+                return ast.literal_eval(v)
+            except Exception:
+                return v
+    return v
+    
+# Convert non-parquet-serializable objects (Enums, numpy arrays, deque, timestamps) to primitives
+def serialize_cell(v):
+    if isinstance(v, PyEnum):
+        return v.value
+    if isinstance(v, np.ndarray):
+        return v.tolist()
+    if isinstance(v, deque):
+        return list(v)
+    if isinstance(v, pd.Timestamp):
+        return v.isoformat()
+    return v

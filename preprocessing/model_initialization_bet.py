@@ -1044,7 +1044,7 @@ def process_multiday_simulation(bet_agents_path, bet_agents_output_path, number_
         # df_bet_list_copy = df_bet_list.copy()
 
         # Start with the original batch
-        all_days_df = df_bet_list.copy()
+        # all_days_df = df_bet_list.copy()
 
         # Create copies for additional days
         for day in range(1, number_of_days):
@@ -1053,7 +1053,7 @@ def process_multiday_simulation(bet_agents_path, bet_agents_output_path, number_
             # Shift start_time by 'day' days
             df_bet_list_copy['start_time'] = pd.to_datetime(df_bet_list_copy['start_time']) + pd.Timedelta(days=day)
             # Append to all_days_df
-            all_days_df = pd.concat([all_days_df, df_bet_list_copy], ignore_index=True)
+            # all_days_df = pd.concat([all_days_df, df_bet_list_copy], ignore_index=True)
 
         # # Modify the start_time column per agent
         # df_bet_list_copy['start_time'] = pd.to_datetime(df_bet_list['start_time']) + pd.Timedelta(seconds=3600*24)
@@ -1062,7 +1062,7 @@ def process_multiday_simulation(bet_agents_path, bet_agents_output_path, number_
         # combined_bet_list = pd.concat([df_bet_list, df_bet_list_copy], ignore_index=True)
 
         # Append to output Parquet
-        table = pa.Table.from_pandas(all_days_df)
+        table = pa.Table.from_pandas(df_bet_list_copy)
         if i == 0:
             # create a ParquetWriter and write the first batch
             writer = pq.ParquetWriter(bet_agents_output_path, table.schema, compression='snappy')
@@ -1114,9 +1114,6 @@ def get_input_files(params, transformer, truck_profiles):
                         velocity_max=profile_data['velocity_max'],
                         battery_cell_type=profile_data['battery_cell_type'],
                         vehicle_voltage=profile_data['vehicle_voltage'],
-                        # cccv_ccs=None, #profile_data['cccv_ccs'],
-                        # cccv_mcs=None, #profile_data['cccv_mcs'],
-                        # cccv_lpc=None, #profile_data['cccv_lpc'],
                         acceleration_distribution=None #profile_data['acceleration_distribution']
                     )
         print("Loaded truck profiles successfully.")
