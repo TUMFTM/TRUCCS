@@ -157,8 +157,8 @@ class GraphHopperRouter:
     def spt(
         self,
         point: Tuple[float, float], # (lon, lat) coordinates
-        reverse: bool = True,
-        time_limit: int = 300,
+        reverse_flow: bool = True,
+        time_limit: int = 180,  # seconds
         columns: str = "edge_id",
         profile: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -166,7 +166,7 @@ class GraphHopperRouter:
         Get shortest path tree (SPT) from GraphHopper.
 
         :param point: (lon, lat) coordinates
-        :param reverse: If True, calculate reverse SPT
+        :param reverse_flow: If True, calculate reverse SPT
         :param time_limit: Time limit in seconds
         :param columns: Comma-separated string of detail columns to return
         :param profile: Optional routing profile
@@ -176,7 +176,7 @@ class GraphHopperRouter:
             "point": f"{point[1]},{point[0]}",  # GraphHopper expects lat,lon
             "time_limit": time_limit,
             "columns": columns,
-            "reverse": str(reverse).lower(),
+            "reverse_flow": str(reverse_flow).lower(),
             "profile": profile if profile else self.profile,
         }
 

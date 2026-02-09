@@ -16,7 +16,7 @@ def build_station_map(stations, router, time_limit=180):
     for station in stations:
         res = router.spt(point=(station['lon'], station['lat']),
             profile='cp_truck_40t',
-            reverse=True,
+            reverse_flow=True,
             time_limit=time_limit,
             columns="edge_id"
         )

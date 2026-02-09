@@ -137,7 +137,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
     # GraphHopper and grid settings
     graphhopper_url = params.get("graphhopper_url", "http://localhost:8989")
     routing_profile = params.get('routing_profile', 'car')
-    max_detour_time=params.get("cpo_max_detour_time", 120)
+    max_detour_time = params.get("cpo_max_detour_time", 180)  # seconds
     enable_elevation_data = params.get('enable_elevation_data', False)
     
     # Initialize GraphHopper router once
@@ -152,7 +152,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
         timeout=50, 
         max_workers=n_workers
     )
-    
+
     # Build station map once if route processing is enabled
     if bet_initialization_enable_route_processing:
         station_reachability = build_station_map(
@@ -160,6 +160,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
             router=graphhopper_router,
             time_limit=max_detour_time
         )
+        
         # Pre-transform station geometries to EPSG:3035 to avoid repeated transforms later
         lon = df_charging_infrastructure['lon'].to_numpy(dtype=float)
         lat = df_charging_infrastructure['lat'].to_numpy(dtype=float)
