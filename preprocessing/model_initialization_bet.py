@@ -50,7 +50,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from src.utils import utils
 from src.utils.graphhopper_routing import GraphHopperRouter
 from src.utils.process_routes_graphhopper import routing_with_graphhopper_batch, process_route_with_graphhopper, map_stations_to_segments
-from src.utils.find_cpo_along_route import find_charging_stations_along_route, build_station_map
+from src.utils.find_cpo_along_route import find_charging_stations_along_route, build_station_map_forth, build_station_map_back
 from src.utils.road_grid import build_nuts3_road_grids, assign_random_coordinate
 from src.utils.enums import ChargerType, StopType
 from src.utils.enums import BETActivity, BETArrival, BETActivityGoal, BETDestination, BETReservationStrategy, BETReservationChargerTypeFlexibility, BETIntelligence, ChargingContract, CPOBookingIntelligence, CPOEnergyManagementIntelligence, CPOIntelligence
@@ -155,7 +155,13 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
 
     # Build station map once if route processing is enabled
     if bet_initialization_enable_route_processing:
-        station_reachability = build_station_map(
+        station_reachability_forth = build_station_map_forth(
+            stations=df_charging_infrastructure.to_dict('records'), 
+            router=graphhopper_router,
+            time_limit=max_detour_time
+        )
+
+        station_reachability_back = build_station_map_back(
             stations=df_charging_infrastructure.to_dict('records'), 
             router=graphhopper_router,
             time_limit=max_detour_time
@@ -248,7 +254,8 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
                     routes_list_chunk_valid.iloc[idx].to_dict(),
                     stations_np,
                     enable_elevation_data,
-                    station_reachability
+                    station_reachability_forth,
+                    station_reachability_back
                 )
                 for idx in range(len(routes_list_chunk_valid))
             ]
@@ -965,7 +972,7 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
 
 def process_single_route(args):
     """Process a single route with charging station mapping"""
-    transformer, transformer_reverse, idx, route, stations_np, enable_elevation_data, station_reachability = args
+    transformer, transformer_reverse, idx, route, stations_np, enable_elevation_data, station_reachability_forth, station_reachability_back = args
 
     try:
         # route may be a pandas Series or a dict depending on how it's passed; handle both
@@ -1001,7 +1008,8 @@ def process_single_route(args):
             route_edge_ids=route_dict.get('edge_ids'),
             route_coordinates=route_dict['route_coordinates'],
             stations_np=stations_np,
-            station_reachability=station_reachability,
+            station_reachability_forth=station_reachability_forth,
+            station_reachability_back=station_reachability_back,
             route_geometry_3035=route_geometry_3035
         )
         # print(tick(f"Finished charging station search {idx}"))

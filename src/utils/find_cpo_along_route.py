@@ -9,10 +9,9 @@ import numpy as np
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-# station_reachability = { edge_id: {station_id_1, station_id_2} }
-station_reachability = {}
 
-def build_station_map(stations, router, time_limit=180):
+def build_station_map_forth(stations, router, time_limit=180):
+    station_reachability_forth = {}
     for station in stations:
         res = router.spt(point=(station['lon'], station['lat']),
             profile='cp_truck_40t',
@@ -26,17 +25,38 @@ def build_station_map(stations, router, time_limit=180):
         reader = csv.DictReader(f)
         for row in reader:
             eid = int(row['edge_id'])
-            if eid not in station_reachability:
-                station_reachability[eid] = set()
-            station_reachability[eid].add(station['id'])
-    return station_reachability
+            if eid not in station_reachability_forth:
+                station_reachability_forth[eid] = set()
+            station_reachability_forth[eid].add(station['id'])
+    return station_reachability_forth
+
+def build_station_map_back(stations, router, time_limit=180):
+    station_reachability_back = {}
+    for station in stations:
+        res = router.spt(point=(station['lon'], station['lat']),
+            profile='cp_truck_40t',
+            reverse_flow=False,
+            time_limit=time_limit,
+            columns="edge_id"
+        )
+        
+        # Parse SPT output
+        f = io.StringIO(res.text)
+        reader = csv.DictReader(f)
+        for row in reader:
+            eid = int(row['edge_id'])
+            if eid not in station_reachability_back:
+                station_reachability_back[eid] = set()
+            station_reachability_back[eid].add(station['id'])
+    return station_reachability_back
 
 
-def station_candidates_along_route(route_edge_ids, station_reachability, stations_np):
+def station_candidates_along_route(route_edge_ids, station_reachability_forth, station_reachability_back, stations_np):
     if stations_np is None or len(stations_np) == 0:
         return None
-    # Using a set for O(1) lookup speed
-    found_station_ids = set()
+
+    found_station_ids_forth = set()
+    found_station_ids_back = set()
     # Validate route_edge_ids
     if route_edge_ids is None or not hasattr(route_edge_ids, '__iter__') or isinstance(route_edge_ids, str):
         print(f"Warning: Invalid route_edge_ids: {type(route_edge_ids)}. Returning empty results.")
@@ -46,27 +66,40 @@ def station_candidates_along_route(route_edge_ids, station_reachability, station
         try:
             # Convert to int for consistent comparison with station_reachability keys
             eid_int = int(eid)
-            if eid_int in station_reachability:
-                # This segment is within x mins of these stations
-                found_station_ids.update(station_reachability[eid_int])
+            # Only consider stations that are reachable in both directions (forth and back) to ensure they are truly along the route
+            if eid_int in station_reachability_forth:
+                # This segment is within x mins to these stations
+                found_station_ids_forth.update(station_reachability_forth[eid_int])
+            if eid_int in station_reachability_back:
+                # This segment is within x mins from these stations
+                found_station_ids_back.update(station_reachability_back[eid_int])
         except (ValueError, TypeError):
             # Skip invalid edge IDs
             continue
+    # Take intersection of forth and back reachable stations to ensure they are along the route
+    found_station_ids = found_station_ids_forth & found_station_ids_back
     
-    # Return the station records as a DataFrame
-    # if found_station_ids:
-    #     return station_df[station_df['id'].isin(found_station_ids)].copy()
-    # Adapt for numpy array input and return numpy array
-    if found_station_ids:
-        mask = [station[0] in found_station_ids for station in stations_np]
-        filtered_stations = stations_np[mask]
-        return filtered_stations
-    else:
+    if not found_station_ids:
         return None
 
+    station_ids = stations_np[:, 0]
+    mask = np.isin(station_ids, list(found_station_ids))
+    return stations_np[mask]
+
+    # # Return the station records as a DataFrame
+    # # if found_station_ids:
+    # #     return station_df[station_df['id'].isin(found_station_ids)].copy()
+    # # Adapt for numpy array input and return numpy array
+    # if found_station_ids:
+    #     mask = [station[0] in found_station_ids for station in stations_np]
+    #     filtered_stations = stations_np[mask]
+    #     return filtered_stations
+    # else:
+    #     return None
 
 
-def find_charging_stations_along_route(route_edge_ids, route_coordinates, stations_np, station_reachability, route_geometry_3035=None) -> np.ndarray:
+
+def find_charging_stations_along_route(route_edge_ids, route_coordinates, stations_np, station_reachability_forth, station_reachability_back, route_geometry_3035=None) -> np.ndarray:
     if route_geometry_3035 is not None:
         # Use pre-transformed geometry if provided
         route_line_meters = route_geometry_3035
@@ -82,7 +115,8 @@ def find_charging_stations_along_route(route_edge_ids, route_coordinates, statio
     # Get station candidates within buffer
     candidates = station_candidates_along_route(
         route_edge_ids=route_edge_ids,
-        station_reachability=station_reachability,
+        station_reachability_forth=station_reachability_forth,
+        station_reachability_back=station_reachability_back,
         stations_np=stations_np
     )
     
