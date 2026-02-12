@@ -438,7 +438,11 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
 def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload_distribution, avg_velocity_bins, start_time_dist_df, params):    
     # Filter for not empty rows and minimum route length
     # df_transport_population = df[(df['Trips'] != 0) & (df['Passes_SimArea'] == True) & ((df['Route_Length']) >= params["min_route_distance"] * 1000)].copy()
-    df_transport_population = df[(df['num_tours_total'] != 0) & (df['passes_simarea'] == True) & ((df['route_length_in_area']) >= params["min_route_distance"] * 1000)].copy()
+    df_transport_population = df[(df['num_tours_total'] != 0) &
+                                 (df['passes_simarea'] == True) &
+                                 ((df['route_length_in_area']) >= params["min_route_distance"] * 1000) &
+                                 ((df['route_length_in_area']) + (df['distance_before_area_entry']) + (df['distance_after_area_exit']) >= params["min_route_distance_total"] * 1000)
+                                 ].copy()
 
     # Calculate traffic flows per day
     df_transport_population_day = df_transport_population.copy()
