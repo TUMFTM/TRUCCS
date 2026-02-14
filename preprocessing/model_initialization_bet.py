@@ -19,6 +19,7 @@ import time
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from src.models.vehicle.vehicle_class import VehicleClass
+from src.models.vehicle.battery_class import BatteryCellClass
 
 # simple tick helper to measure elapsed time between calls
 _last_tick_time = None
@@ -1093,6 +1094,65 @@ def process_multiday_simulation(bet_agents_path, bet_agents_output_path, number_
     return
 
 
+def _create_battery_profiles(params, battery_type, vehicle_voltage, battery_capacity_netto, n_battery_packs):
+    # profile_name = f"{battery_type}_{vehicle_voltage}V_{battery_capacity}kWh"
+    profile_path = os.path.join(params["battery_profiles_path"], battery_type + ".yaml")
+    with open(profile_path, 'r') as battery_file:
+        profile_data = yaml.safe_load(battery_file)
+    
+    battery_pack_capacity_netto = battery_capacity_netto / n_battery_packs
+    # voltage_cell_max = profile_data['cell_voltage_max']
+    voltage_cell_nom = profile_data['cell_voltage_nom']
+    n_cell_serial = math.floor(vehicle_voltage / voltage_cell_nom)
+    energy_cell = profile_data['cell_capacity_nom'] * voltage_cell_nom / 1000.0  # in kWh
+    n_cell_total = math.ceil(battery_pack_capacity_netto / energy_cell)
+    n_cell_parallel = math.ceil(n_cell_total / n_cell_serial)
+    # Real battery capacity based on the number of cells that fit in serial and parallel
+    capacity_battery_real = n_cell_parallel * profile_data['cell_capacity_nom']   # in Ah
+    # Limit the capacity by soc limits:
+    soc_max = profile_data['soc_max']
+    soc_min = soc_max - (battery_pack_capacity_netto / vehicle_voltage * 1000.0) / capacity_battery_real
+    
+    # Load lookup tables for OCV and internal resistance based on the SOC and convert to numpy arrays for faster interpolation later (resistance_internal_data = [SOC, R_int], ocv_charge_data = [SOC, OCV])
+    resistance_internal = np.array(
+        pd.read_csv(
+            profile_data['resistance_internal'],
+            header=0,
+            usecols=['soc', params['resistance_internal']]
+        ).sort_values('soc').values
+    )
+    ocv_charge = np.array(pd.read_csv(profile_data['ocv_charge'], header=0).sort_values('soc').values)
+    ocv_discharge = np.array(pd.read_csv(profile_data['ocv_discharge'], header=0).sort_values('soc').values)
+    
+    # Scale the OCV and internal resistance to the pack level
+    resistance_internal[:, 1] = (resistance_internal[:, 1] * n_cell_serial) / (n_cell_parallel * n_battery_packs * 1000)  # Convert mOhm to Ohm and scale by number of cells in serial and parallel
+    ocv_charge[:, 1] = ocv_charge[:, 1] * n_cell_serial
+    ocv_discharge[:, 1] = ocv_discharge[:, 1] * n_cell_serial
+
+    battery_profile = BatteryCellClass(
+        battery_mass=profile_data['cell_mass'] * n_cell_total,   # in kg
+        battery_capacity=capacity_battery_real * n_battery_packs,   # in Ah
+        pack_capacity=capacity_battery_real,  # in Ah
+        pack_voltage_min=profile_data['cell_voltage_min'] * n_cell_serial,  # in V
+        pack_voltage_nom=profile_data['cell_voltage_nom'] * n_cell_serial,  # in V
+        pack_voltage_max=profile_data['cell_voltage_max'] * n_cell_serial,  # in V
+        resistance_internal=resistance_internal,
+        ocv_charge=ocv_charge,
+        ocv_discharge=ocv_discharge,
+        n_cell_total=n_cell_total,
+        n_cell_serial=n_cell_serial,
+        n_cell_parallel=n_cell_parallel,
+        n_battery_packs=n_battery_packs,
+        soc_min=soc_min,
+        soc_max=soc_max,
+        cell_capacity_nom=profile_data['cell_capacity_nom'],
+        cell_voltage_nom=profile_data['cell_voltage_nom'],
+        cell_voltage_min=profile_data['cell_voltage_min'],
+        cell_voltage_max=profile_data['cell_voltage_max']
+    )
+    return battery_profile
+
+
 def get_input_files(params, transformer, truck_profiles):
     print("Loading truck profiles...")
     try:
@@ -1127,6 +1187,7 @@ def get_input_files(params, transformer, truck_profiles):
                         velocity_max=profile_data['velocity_max'],
                         battery_cell_type=profile_data['battery_cell_type'],
                         vehicle_voltage=profile_data['vehicle_voltage'],
+                        number_battery_packs=profile_data['number_battery_packs'],
                         acceleration_distribution=None #profile_data['acceleration_distribution']
                     )
         print("Loaded truck profiles successfully.")
@@ -1135,6 +1196,28 @@ def get_input_files(params, transformer, truck_profiles):
         print("The chosen truck profiles could not be loaded.")
         # Kill the simulation if the truck profiles cannot be loaded, as the vehicle properties are essential for the simulation
         sys.exit(1)
+
+    # Calculate battery pack specs based on the battery cell type and the battery capacity of the truck profile
+    battery_specs = {
+            (
+                vehicle_profiles[profile].battery_cell_type,
+                vehicle_profiles[profile].vehicle_voltage,
+                vehicle_profiles[profile].battery_capacity_netto,
+                vehicle_profiles[profile].number_battery_packs
+            )
+            for profile in vehicle_profiles.keys()
+        }
+    battery_profiles = {
+        f"{bt}_{vv}V_{cap}kWh": _create_battery_profiles(params, bt, vv, cap, n_battery_packs)
+        for bt, vv, cap, n_battery_packs in battery_specs
+    }
+    
+    # Adapt the maximum payload and empty mass of the vehicle profiles based on the battery pack mass, assuming that the battery pack mass reduces the maximum payload and increases the empty mass by the same amount
+    for profile_name, vehicle in vehicle_profiles.items():
+        battery_profile = battery_profiles[f"{vehicle.battery_cell_type}_{vehicle.vehicle_voltage}V_{vehicle.battery_capacity_netto}kWh"]
+        vehicle.mass_empty += battery_profile.battery_mass
+        vehicle.payload_max -= battery_profile.battery_mass
+
 
     vehicle_profile_df = (pd.DataFrame.from_dict({k: vars(v) for k, v in vehicle_profiles.items()}, orient="index"))
 

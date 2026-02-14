@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
-@dataclass(frozen=True)
+@dataclass(frozen=False)
 class VehicleClass:    
     height: Optional[float] = None
     width: Optional[float] = None
@@ -26,6 +26,7 @@ class VehicleClass:
     velocity_max: Optional[float] = None
     battery_cell_type: Optional[str] = None
     vehicle_voltage: Optional[float] = None
+    number_battery_packs: Optional[int] = None
     # battery_profile: Optional[str] = None
     # cccv_ccs: Optional[Tuple[float]] = None
     # cccv_mcs: Optional[Tuple[float]] = None
