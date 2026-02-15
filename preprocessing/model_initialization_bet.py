@@ -890,8 +890,8 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
         dist_drivable_without_break = velocity_avg * params['driving_time_max_without_break'] * 60 * 60
         # consumption_parametrization_m = truck_params['consumption_parametrization'] / 1000  # kWh/m
         consumption_parametrization = consumption_parametrization_m[idx_row]
-        dist_drivable_without_charging_initial = ((soc_initial - soc_min_preprocess) * df["battery_capacity_netto"][idx_row]) / consumption_parametrization
-        dist_drivable_without_charging_onroute = ((soc_goal_charging_preprocess - soc_min_preprocess) * df["battery_capacity_netto"][idx_row]) / consumption_parametrization
+        dist_drivable_without_charging_initial = ((soc_initial - soc_min_preprocess) * df["battery_energy_netto"][idx_row]) / consumption_parametrization
+        dist_drivable_without_charging_onroute = ((soc_goal_charging_preprocess - soc_min_preprocess) * df["battery_energy_netto"][idx_row]) / consumption_parametrization
 
         local_soc_initial = soc_initial
         if dist == 0.0: #dist is None or 0.0
@@ -919,13 +919,13 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
                     # print(f"Driving time total before entry: {time_driving_total_before_entry/3600}, driving time before entry: {time_driving_before_entry/3600}.")
                     time_total_before_entry = time_driving_total_before_entry + pausing_time_full
                     # Assume always fully recharged within every break
-                    local_soc_initial = soc_goal_charging_preprocess - ((dist - dist_drivable_without_break) * consumption_parametrization / df["battery_capacity_netto"][idx_row])
+                    local_soc_initial = soc_goal_charging_preprocess - ((dist - dist_drivable_without_break) * consumption_parametrization / df["battery_energy_netto"][idx_row])
 
                 else:
                     time_driving_before_entry = dist / velocity_avg
                     time_driving_total_before_entry = time_driving_before_entry
                     time_total_before_entry = time_driving_before_entry
-                    local_soc_initial = soc_initial - (dist * consumption_parametrization / df["battery_capacity_netto"][idx_row])
+                    local_soc_initial = soc_initial - (dist * consumption_parametrization / df["battery_energy_netto"][idx_row])
 
             elif dist_drivable_without_break >= dist_drivable_without_charging_initial:
                 # Initial charging break is the limiting factor
@@ -934,7 +934,7 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
                     time_driving_total_before_entry = time_driving_before_entry
                     time_total_before_entry = time_driving_before_entry
                     # print(f"Driving time total before entry: {time_driving_total_before_entry/3600}, driving time before entry: {time_driving_before_entry/3600}.")
-                    local_soc_initial = soc_initial - (dist * consumption_parametrization / df["battery_capacity_netto"][idx_row])
+                    local_soc_initial = soc_initial - (dist * consumption_parametrization / df["battery_energy_netto"][idx_row])
                 
                 else:
                     dist_remaining = dist - dist_drivable_without_charging_initial
@@ -961,7 +961,7 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
                             time_total_before_entry += pausing_time_full + (dist_remaining / velocity_avg)
                             break
                     
-                    local_soc_initial = soc_goal_charging_preprocess - (dist_remaining * consumption_parametrization / df["battery_capacity_netto"][idx_row])
+                    local_soc_initial = soc_goal_charging_preprocess - (dist_remaining * consumption_parametrization / df["battery_energy_netto"][idx_row])
 
             time_global_spent_before_entry += time_total_before_entry
             time_driving_before_entry = round(time_driving_before_entry / delta_t) * delta_t
@@ -1094,24 +1094,24 @@ def process_multiday_simulation(bet_agents_path, bet_agents_output_path, number_
     return
 
 
-def _create_battery_profiles(params, battery_type, vehicle_voltage, battery_capacity_netto, n_battery_packs):
+def _create_battery_profiles(params, battery_type, vehicle_voltage, battery_energy_netto, n_battery_packs):
     # profile_name = f"{battery_type}_{vehicle_voltage}V_{battery_capacity}kWh"
     profile_path = os.path.join(params["battery_profiles_path"], battery_type + ".yaml")
     with open(profile_path, 'r') as battery_file:
         profile_data = yaml.safe_load(battery_file)
     
-    battery_pack_capacity_netto = battery_capacity_netto / n_battery_packs
+    battery_pack_energy_netto = battery_energy_netto / n_battery_packs
     # voltage_cell_max = profile_data['cell_voltage_max']
     voltage_cell_nom = profile_data['cell_voltage_nom']
     n_cell_serial = math.floor(vehicle_voltage / voltage_cell_nom)
     energy_cell = profile_data['cell_capacity_nom'] * voltage_cell_nom / 1000.0  # in kWh
-    n_cell_total = math.ceil(battery_pack_capacity_netto / energy_cell)
+    n_cell_total = math.ceil(battery_pack_energy_netto / energy_cell)
     n_cell_parallel = math.ceil(n_cell_total / n_cell_serial)
     # Real battery capacity based on the number of cells that fit in serial and parallel
     capacity_battery_real = n_cell_parallel * profile_data['cell_capacity_nom']   # in Ah
     # Limit the capacity by soc limits:
     soc_max = profile_data['soc_max']
-    soc_min = soc_max - (battery_pack_capacity_netto / vehicle_voltage * 1000.0) / capacity_battery_real
+    soc_min = soc_max - (battery_pack_energy_netto / vehicle_voltage * 1000.0) / capacity_battery_real
     
     # Load lookup tables for OCV and internal resistance based on the SOC and convert to numpy arrays for faster interpolation later (resistance_internal_data = [SOC, R_int], ocv_charge_data = [SOC, OCV])
     resistance_internal = np.array(
@@ -1176,7 +1176,7 @@ def get_input_files(params, transformer, truck_profiles):
                         consumption_zero_mass=profile_data['consumption_zero_mass'],
                         consumption_slope_mass=profile_data['consumption_slope_mass'],
                         consumption_urban_factor=profile_data['consumption_urban_factor'],
-                        battery_capacity_netto=profile_data['battery_capacity_netto'],
+                        battery_energy_netto=profile_data['battery_energy_netto'],
                         charging_power_max=profile_data['charging_power_max'],
                         mcs_enabled=profile_data['mcs_enabled'],
                         efficiency_charging=profile_data['efficiency_charging'],
@@ -1202,19 +1202,19 @@ def get_input_files(params, transformer, truck_profiles):
             (
                 vehicle_profiles[profile].battery_cell_type,
                 vehicle_profiles[profile].vehicle_voltage,
-                vehicle_profiles[profile].battery_capacity_netto,
+                vehicle_profiles[profile].battery_energy_netto,
                 vehicle_profiles[profile].number_battery_packs
             )
             for profile in vehicle_profiles.keys()
         }
     battery_profiles = {
-        f"{bt}_{vv}V_{cap}kWh": _create_battery_profiles(params, bt, vv, cap, n_battery_packs)
-        for bt, vv, cap, n_battery_packs in battery_specs
+        f"{bt}_{vv}V_{energy}kWh": _create_battery_profiles(params, bt, vv, energy, n_battery_packs)
+        for bt, vv, energy, n_battery_packs in battery_specs
     }
     
     # Adapt the maximum payload and empty mass of the vehicle profiles based on the battery pack mass, assuming that the battery pack mass reduces the maximum payload and increases the empty mass by the same amount
     for profile_name, vehicle in vehicle_profiles.items():
-        battery_profile = battery_profiles[f"{vehicle.battery_cell_type}_{vehicle.vehicle_voltage}V_{vehicle.battery_capacity_netto}kWh"]
+        battery_profile = battery_profiles[f"{vehicle.battery_cell_type}_{vehicle.vehicle_voltage}V_{vehicle.battery_energy_netto}kWh"]
         vehicle.mass_empty += battery_profile.battery_mass
         vehicle.payload_max -= battery_profile.battery_mass
 

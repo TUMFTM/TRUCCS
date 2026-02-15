@@ -9,13 +9,6 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 class VehicleLongitudinalModel:
     def __init__(self, agent):
         self.agent = agent
-        self.frontal_area = agent.width * agent.height  # m²
-        self.rho_air = agent.model.rho_air   # kg/m³, air density at
-        self.gravitational_acc = agent.model.g_force  # m/s², gravitational acceleration
-        self.c_w = agent.c_w  # Aerodynamic drag coefficient
-        self.c_rr = agent.c_rr  # Rolling resistance coefficient
-        self.efficiency_drivetrain = agent.efficiency_drivetrain  # Drivetrain efficiency
-        self.battery_capacity = agent.battery_properties[0] * 1000.0  # Wh, convert kWh to Wh
         pass
     
     @staticmethod
@@ -52,21 +45,42 @@ class VehicleLongitudinalModel:
         """
         
         # Aerodynamic drag force
-        F_aero = 0.5 * self.rho_air * self.c_w * self.frontal_area * velocity**2
+        F_aero = 0.5 * self.agent.model.rho_air * self.agent.vehicle_class.c_w * (self.agent.vehicle_class.width * self.agent.vehicle_class.height) * velocity**2
 
         # Rolling resistance force
-        F_roll = self.agent.mass * self.gravitational_acc * self.c_rr * math.cos(math.atan(elevation_grade))
+        F_roll = (self.agent.vehicle_class.mass_empty + self.agent.payload) * self.agent.model.g_force * self.agent.vehicle_class.c_rr * math.cos(math.atan(elevation_grade))
 
         # Gravitational force due to road grade
-        F_gravity = self.agent.mass * self.gravitational_acc * math.sin(math.atan(elevation_grade))
+        F_gravity = (self.agent.vehicle_class.mass_empty + self.agent.payload) * self.agent.model.g_force * math.sin(math.atan(elevation_grade))
 
         # Inertial force due to acceleration
-        F_inertia = self.agent.rotational_mass_factor * self.agent.mass * acceleration
+        F_inertia = self.agent.vehicle_class.rotational_mass_factor * (self.agent.vehicle_class.mass_empty + self.agent.payload) * acceleration
 
         # Total force
         # total_force = F_aero + F_roll + F_gravity + F_inertia
 
         return F_aero + F_roll + F_gravity + F_inertia
+    
+
+    def calculate_new_acceleration(self, velocity_is, power_available, elevation_grade, dt):
+        """Calculate new velocity after time step dt given current velocity and acceleration."""
+        if velocity_is < 0.5:
+            F_propulsion = power_available / 0.5  # Avoid division by zero, assume small velocity
+        else:
+            F_propulsion = power_available / velocity_is
+        
+        # Aerodynamic drag force
+        F_aero = 0.5 * self.agent.model.rho_air * self.agent.vehicle_class.c_w * (self.agent.vehicle_class.width * self.agent.vehicle_class.height) * velocity_is**2
+        # Rolling resistance force
+        F_roll = (self.agent.vehicle_class.mass_empty + self.agent.payload) * self.agent.model.g_force * self.agent.vehicle_class.c_rr * math.cos(math.atan(elevation_grade))
+        # Gravitational force due to road grade
+        F_gravity = (self.agent.vehicle_class.mass_empty + self.agent.payload) * self.agent.model.g_force * math.sin(math.atan(elevation_grade))
+        # Inertial force due to acceleration
+        F_net = F_propulsion / self.agent.vehicle_class.rotational_mass_factor - F_aero - F_roll - F_gravity
+        # print(f"calculate_new_acceleration: velocity_is={velocity_is:.2f} m/s, power_available={power_available:.2f} W, F_propulsion={F_propulsion:.2f} N, F_aero={F_aero:.2f} N, F_roll={F_roll:.2f} N, F_gravity={F_gravity:.2f} N, F_net={F_net:.2f} N")
+        acceleration = F_net / (self.agent.vehicle_class.mass_empty + self.agent.payload)
+
+        return acceleration
     
 
     def vehicle_model_dt(self, velocity_is, velocity_target=None, acceleration=0.0, elevation_grade=None, dt=1.0):
@@ -137,21 +151,29 @@ class VehicleLongitudinalModel:
                 regen_breaking_factor_vel = 1.0
             
             regen_braking_factor = regen_breaking_factor_soc * regen_breaking_factor_acc * regen_breaking_factor_vel
-            power_traction = total_force * velocity_avg * self.efficiency_drivetrain * regen_braking_factor  # Power in Watts
+            power_traction = total_force * velocity_avg * self.agent.vehicle_class.efficiency_drivetrain * regen_braking_factor  # Power in Watts
         else:
-            power_traction = total_force * velocity_avg / self.efficiency_drivetrain  # Power in Watts
+            power_traction = total_force * velocity_avg / self.agent.vehicle_class.efficiency_drivetrain  # Power in Watts
 
         
 
         # print(f"Vehicle Model DT: v_avg={velocity_avg:.2f} m/s, total_force={total_force:.2f} N, power_traction={power_traction:.2f} W")
-        power_total = power_traction + self.agent.power_aux_consumers  # Total power in Watts
+        power_total = power_traction + self.agent.vehicle_class.power_aux_consumers  # Total power in Watts
 
-        c_rate, delta_soc = self.agent.battery_model.discharging(power_total, dt)
+        c_rate, delta_soc, power_available = self.agent.battery_model.battery_discharging(power_total, dt)
 
+        # Recalculate velocity change based on available power (accounting for limits)
+        if power_total > power_available:
+            power_traction = (power_available - self.agent.vehicle_class.power_aux_consumers) * self.agent.vehicle_class.efficiency_drivetrain  # Adjust traction power to available power
+            acceleration = self.calculate_new_acceleration(velocity_is, power_traction, elevation_grade if elevation_grade is not None else 0.0, dt)
+            # print(f"Power limited: requested {power_total:.2f} W, available {power_available:.2f} W, power traction: {power_traction:.2f} W, adjusting acceleration to {acceleration:.2f} m/s², initial velocity: {velocity_is:.2f} m/s, final velocity: {velocity_is + acceleration * dt:.2f} m/s")
+
+        velocity_final = velocity_is + acceleration * dt if acceleration != 0.0 else velocity_is
+        velocity_avg = velocity_is + velocity_final * 0.5
         # energy_consumed = power_total * dt / 3600  # Energy in Wh
         # delta_soc = energy_consumed / self.battery_capacity  # Change in SOC
 
-        velocity_final = velocity_is + acceleration * dt if acceleration != 0.0 else velocity_is
+        # velocity_final = velocity_is + acceleration * dt if acceleration != 0.0 else velocity_is
         # print(f"Vehicle Model DT: v_is={velocity_is:.2f} m/s, v_final={velocity_final:.2f} m/s, v_avg={velocity_avg:.2f} m/s, acc={acceleration:.2f} m/s², dt={dt:.2f} s, delta_soc={delta_soc:.4f}, energy_consumed={energy_consumed:.2f} Wh, power_total={power_total:.2f} W, total_force={total_force:.2f} N")
         # Return order: (velocity_final, delta_soc, distance_traveled)
         return velocity_final, delta_soc, velocity_avg * dt

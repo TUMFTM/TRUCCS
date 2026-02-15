@@ -15,7 +15,7 @@ class VehicleClass:
     consumption_zero_mass: Optional[float] = None
     consumption_slope_mass: Optional[float] = None
     consumption_urban_factor: Optional[float] = None
-    battery_capacity_netto: Optional[float] = None
+    battery_energy_netto: Optional[float] = None
     charging_power_max: Optional[Tuple[float]] = None
     mcs_enabled: Optional[bool] = None
     efficiency_charging: Optional[float] = None

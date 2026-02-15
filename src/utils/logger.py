@@ -418,7 +418,7 @@ def create_property_log_reporters():
         # 'charging_power_max': lambda agent: serialize_array(agent.charging_power_max),
         'mass_empty': lambda agent: agent.vehicle_class.mass_empty,  #'mass',
         'mass_max': lambda agent: agent.vehicle_class.mass_max,
-        'battery_capacity_netto': lambda agent: agent.vehicle_class.battery_capacity_netto,
+        'battery_energy_netto': lambda agent: agent.vehicle_class.battery_energy_netto,
         'charging_power_max': lambda agent: serialize_array(agent.vehicle_class.charging_power_max),
         'mcs_enabled': lambda agent: agent.vehicle_class.mcs_enabled,
         'efficiency_drivetrain': lambda agent: agent.vehicle_class.efficiency_drivetrain,
