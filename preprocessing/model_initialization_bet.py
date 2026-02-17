@@ -1126,20 +1126,20 @@ def _create_battery_profiles(params, battery_type, vehicle_voltage, battery_ener
         ).sort_values('soc').values
     )
     ocv_charge = np.array(pd.read_csv(profile_data['ocv_charge'], header=0).sort_values('soc').values)
-    ocv_discharge = np.array(pd.read_csv(profile_data['ocv_discharge'], header=0).sort_values('soc').values)
+    # ocv_discharge = np.array(pd.read_csv(profile_data['ocv_discharge'], header=0).sort_values('soc').values)
 
     # Scale the OCV and internal resistance to the pack level
     resistance_internal[:, 2] = (resistance_internal[:, 2] * n_cell_serial) / (n_cell_parallel * n_battery_packs)  # Scale by number of cells in serial and parallel
     ocv_charge[:, 1] = ocv_charge[:, 1] * n_cell_serial
-    ocv_discharge[:, 1] = ocv_discharge[:, 1] * n_cell_serial
+    # ocv_discharge[:, 1] = ocv_discharge[:, 1] * n_cell_serial
     # Map the curves to the actual SOC limits of the battery pack and set the new SOC range to 0-100%
     resistance_internal = resistance_internal[(resistance_internal[:, 0] >= soc_min) & (resistance_internal[:, 0] <= soc_max)]
     ocv_charge = ocv_charge[(ocv_charge[:, 0] >= soc_min) & (ocv_charge[:, 0] <= soc_max)]
-    ocv_discharge = ocv_discharge[(ocv_discharge[:, 0] >= soc_min) & (ocv_discharge[:, 0] <= soc_max)]
+    # ocv_discharge = ocv_discharge[(ocv_discharge[:, 0] >= soc_min) & (ocv_discharge[:, 0] <= soc_max)]
     # Normalize SOC to 0-100%
     resistance_internal[:, 0] = (resistance_internal[:, 0] - soc_min) / (soc_max - soc_min)
     ocv_charge[:, 0] = (ocv_charge[:, 0] - soc_min) / (soc_max - soc_min)
-    ocv_discharge[:, 0] = (ocv_discharge[:, 0] - soc_min) / (soc_max - soc_min)
+    # ocv_discharge[:, 0] = (ocv_discharge[:, 0] - soc_min) / (soc_max - soc_min)
 
     battery_profile = BatteryCellClass(
         battery_mass=profile_data['cell_mass'] * n_cell_total * n_battery_packs / profile_data['cell_to_pack_ratio'],   # in kg
@@ -1147,10 +1147,10 @@ def _create_battery_profiles(params, battery_type, vehicle_voltage, battery_ener
         pack_capacity=capacity_pack_real * (soc_max - soc_min),  # in Ah
         pack_voltage_min=ocv_charge[0,1],  # in V
         pack_voltage_nom=profile_data['cell_voltage_nom'] * n_cell_serial,  # in V
-        pack_voltage_max=ocv_discharge[-1,1],  # in V
+        pack_voltage_max=ocv_charge[-1,1],  # in V
         resistance_internal=resistance_internal,
         ocv_charge=ocv_charge,
-        ocv_discharge=ocv_discharge,
+        # ocv_discharge=ocv_discharge,
         n_cell_total=n_cell_total,
         n_cell_serial=n_cell_serial,
         n_cell_parallel=n_cell_parallel,
@@ -1160,7 +1160,8 @@ def _create_battery_profiles(params, battery_type, vehicle_voltage, battery_ener
         cell_capacity_nom=profile_data['cell_capacity_nom'],
         cell_voltage_nom=profile_data['cell_voltage_nom'],
         cell_voltage_min=profile_data['cell_voltage_min'],
-        cell_voltage_max=profile_data['cell_voltage_max']
+        cell_voltage_max=profile_data['cell_voltage_max'],
+        soc_threshold_charging_stop=profile_data['soc_threshold_charging_stop']
     )
     return battery_profile
 
