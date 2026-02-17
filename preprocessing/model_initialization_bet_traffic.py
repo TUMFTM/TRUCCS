@@ -551,7 +551,7 @@ def get_input_files(params):
     gdf_border_load = gpd.read_file(params['state_borders'])
     area_names = params['simulation_area_name']
     gdf_border_proj = gdf_border_load.to_crs("EPSG:3035")
-    combined_poly = gdf_border_proj[gdf_border_proj["name"].str.lower().isin([s.lower() for s in area_names])].union_all()
+    combined_poly = gdf_border_proj[gdf_border_proj["ISO3166-2"].str.lower().isin([s.lower() for s in area_names])].union_all()
     # Keep in EPSG:3035 for accurate geometric operations (intersections, distances)
     gdf_sim_geoseries = gpd.GeoSeries([combined_poly], crs="EPSG:3035")
     del gdf_border_load

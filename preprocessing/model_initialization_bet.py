@@ -1100,42 +1100,54 @@ def _create_battery_profiles(params, battery_type, vehicle_voltage, battery_ener
     with open(profile_path, 'r') as battery_file:
         profile_data = yaml.safe_load(battery_file)
     
+    print(f"Creating battery profile for {battery_type} with {vehicle_voltage}V and {battery_energy_netto}kWh netto energy across {n_battery_packs} packs.")
+    
     battery_pack_energy_netto = battery_energy_netto / n_battery_packs
     # voltage_cell_max = profile_data['cell_voltage_max']
     voltage_cell_nom = profile_data['cell_voltage_nom']
     n_cell_serial = math.floor(vehicle_voltage / voltage_cell_nom)
     energy_cell = profile_data['cell_capacity_nom'] * voltage_cell_nom / 1000.0  # in kWh
-    n_cell_total = math.ceil(battery_pack_energy_netto / energy_cell)
+    n_cell_total = battery_pack_energy_netto / energy_cell
     n_cell_parallel = math.ceil(n_cell_total / n_cell_serial)
+    n_cell_total = n_cell_serial * n_cell_parallel  # Adjust total cells to fit in serial and parallel configuration
     # Real battery capacity based on the number of cells that fit in serial and parallel
-    capacity_battery_real = n_cell_parallel * profile_data['cell_capacity_nom']   # in Ah
+    capacity_pack_real = n_cell_parallel * profile_data['cell_capacity_nom']   # in Ah
     # Limit the capacity by soc limits:
     soc_max = profile_data['soc_max']
-    soc_min = soc_max - (battery_pack_energy_netto / vehicle_voltage * 1000.0) / capacity_battery_real
+    soc_min = soc_max - (battery_pack_energy_netto / vehicle_voltage * 1000.0) / capacity_pack_real
+    # voltage_max = n_cell_serial * profile_data['cell_voltage_max']
     
     # Load lookup tables for OCV and internal resistance based on the SOC and convert to numpy arrays for faster interpolation later (resistance_internal_data = [SOC, R_int], ocv_charge_data = [SOC, OCV])
     resistance_internal = np.array(
         pd.read_csv(
             profile_data['resistance_internal'],
-            header=0,
-            usecols=['soc', params['resistance_internal']]
+            header=0
+            # usecols=['soc', params['resistance_internal']]
         ).sort_values('soc').values
     )
     ocv_charge = np.array(pd.read_csv(profile_data['ocv_charge'], header=0).sort_values('soc').values)
     ocv_discharge = np.array(pd.read_csv(profile_data['ocv_discharge'], header=0).sort_values('soc').values)
-    
+
     # Scale the OCV and internal resistance to the pack level
-    resistance_internal[:, 1] = (resistance_internal[:, 1] * n_cell_serial) / (n_cell_parallel * n_battery_packs * 1000)  # Convert mOhm to Ohm and scale by number of cells in serial and parallel
+    resistance_internal[:, 2] = (resistance_internal[:, 2] * n_cell_serial) / (n_cell_parallel * n_battery_packs)  # Scale by number of cells in serial and parallel
     ocv_charge[:, 1] = ocv_charge[:, 1] * n_cell_serial
     ocv_discharge[:, 1] = ocv_discharge[:, 1] * n_cell_serial
+    # Map the curves to the actual SOC limits of the battery pack and set the new SOC range to 0-100%
+    resistance_internal = resistance_internal[(resistance_internal[:, 0] >= soc_min) & (resistance_internal[:, 0] <= soc_max)]
+    ocv_charge = ocv_charge[(ocv_charge[:, 0] >= soc_min) & (ocv_charge[:, 0] <= soc_max)]
+    ocv_discharge = ocv_discharge[(ocv_discharge[:, 0] >= soc_min) & (ocv_discharge[:, 0] <= soc_max)]
+    # Normalize SOC to 0-100%
+    resistance_internal[:, 0] = (resistance_internal[:, 0] - soc_min) / (soc_max - soc_min)
+    ocv_charge[:, 0] = (ocv_charge[:, 0] - soc_min) / (soc_max - soc_min)
+    ocv_discharge[:, 0] = (ocv_discharge[:, 0] - soc_min) / (soc_max - soc_min)
 
     battery_profile = BatteryCellClass(
-        battery_mass=profile_data['cell_mass'] * n_cell_total,   # in kg
-        battery_capacity=capacity_battery_real * n_battery_packs,   # in Ah
-        pack_capacity=capacity_battery_real,  # in Ah
-        pack_voltage_min=profile_data['cell_voltage_min'] * n_cell_serial,  # in V
+        battery_mass=profile_data['cell_mass'] * n_cell_total * n_battery_packs / profile_data['cell_to_pack_ratio'],   # in kg
+        battery_capacity=capacity_pack_real * n_battery_packs * (soc_max - soc_min),   # in Ah
+        pack_capacity=capacity_pack_real * (soc_max - soc_min),  # in Ah
+        pack_voltage_min=ocv_charge[0,1],  # in V
         pack_voltage_nom=profile_data['cell_voltage_nom'] * n_cell_serial,  # in V
-        pack_voltage_max=profile_data['cell_voltage_max'] * n_cell_serial,  # in V
+        pack_voltage_max=ocv_discharge[-1,1],  # in V
         resistance_internal=resistance_internal,
         ocv_charge=ocv_charge,
         ocv_discharge=ocv_discharge,
@@ -1271,7 +1283,7 @@ def get_input_files(params, transformer, truck_profiles):
 
     # Filter and combine all specified simulation areas into one geometry (use EPSG:3035 for accurate union)
     area_names = params['simulation_area_name']
-    combined_poly = gdf_border_proj[gdf_border_proj["name"].str.lower().isin([s.lower() for s in area_names])].union_all()
+    combined_poly = gdf_border_proj[gdf_border_proj["ISO3166-2"].str.lower().isin([s.lower() for s in area_names])].union_all()
     # Create GeoSeries with the combined polygon in EPSG:3035
     gdf_sim_geoseries = gpd.GeoSeries([combined_poly], crs="EPSG:3035")
 

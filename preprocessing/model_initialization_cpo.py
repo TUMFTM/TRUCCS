@@ -49,6 +49,8 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
         point = Point(x, y)
         if simulation_area_poly.contains(point):
             cpo_node_ids.append(cpo_id)
+    
+    print(f"Number of CPOs in the specified area: {len(cpo_node_ids)}")
     # [x_min, y_min] = transformer.transform(params["lon_min_world"], params["lat_min_world"])
     # [x_max, y_max] = transformer.transform(params["lon_max_world"], params["lat_max_world"])
     
@@ -251,9 +253,14 @@ def get_input_files(params):
     gdf_border_proj = gdf_border_load.to_crs("EPSG:3035")
 
     area_names = params['simulation_area_name']
-    combined_poly = gdf_border_proj[gdf_border_proj["name"].str.lower().isin([s.lower() for s in area_names])].union_all()
+    combined_poly = gdf_border_proj[gdf_border_proj["ISO3166-2"].str.lower().isin([s.lower() for s in area_names])].union_all()
     gdf_sim_geoseries = gpd.GeoSeries([combined_poly], crs="EPSG:3035")
     simulation_area_poly = gdf_sim_geoseries.iloc[0]
+    # # Plot area
+    # fig, ax = plt.subplots()
+    # gdf_border_proj.plot(ax=ax, color='lightgrey', edgecolor='black')
+    # gdf_sim_geoseries.plot(ax=ax, color='none', edgecolor='red')
+    # plt.show()
 
     return df_charging_infrastructure, simulation_area_poly
 

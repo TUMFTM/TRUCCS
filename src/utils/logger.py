@@ -391,7 +391,6 @@ def serialize_array(x):
 def create_property_log_reporters():
     cpo_property_reporter = {
         'position': lambda agent: serialize_array(agent.position),
-        'network_node': 'network_node',
         'site_power_max': 'site_power_max',
         'charging_power_max': 'charging_power_max',
         'eigenverbrauchskurve': lambda agent: serialize_array(agent.eigenverbrauchskurve),
