@@ -23,7 +23,7 @@ soc_threshold_charging_stop: 0.000001 #1e-6
 # resistance_internal: 'resistance/Ohm'
 
 # Data for inner resistance, OCV, charging profile:
-resistance_internal: 'data/vehicle/battery_properties/NMC_4680_resistance.csv'
-ocv_charge: 'data/vehicle/battery_properties/NMC_4680_OCV_charge.csv'
-ocv_discharge: 'data/vehicle/battery_properties/NMC_4680_OCV_discharge.csv'
-CCCV: 'data/vehicle/battery_properties/CCCV.csv'
+resistance_internal: 'data/battery_properties/NMC_4680_resistance.csv'
+ocv_charge: 'data/battery_properties/NMC_4680_OCV_charge.csv'
+ocv_discharge: 'data/battery_properties/NMC_4680_OCV_discharge.csv'
+CCCV: 'data/battery_properties/CCCV.csv'
