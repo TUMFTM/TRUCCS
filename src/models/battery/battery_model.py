@@ -1,0 +1,269 @@
+from abc import ABC, abstractmethod
+import math
+import numpy as np
+from utils import utils
+from utils.enums import ChargerType, StopType
+
+
+class BatteryModelBase(ABC):
+    def __init__(self, agent):
+        self.agent = agent  # the agent whose state we will update
+        # self.battery_capacity = agent.battery_properties[0]  # in kWh
+        # self.charging_curve_ccs = agent.charging_curve_ccs
+        # self.charging_curve_mcs = agent.charging_curve_mcs
+
+    @abstractmethod
+    def battery_charging(self) -> None:
+        """Update the agent's state according to this movement strategy"""
+        pass
+
+
+
+class BatteryModelSimple(BatteryModelBase):
+    def battery_charging(self):
+        # Use the specific charging curve, depending on if CCS or MCS is used
+        if self.agent.charging_stats[3] == ChargerType.ccs.value:
+            c_rate_max = self.charging_curve_ccs(self.agent.soc)
+            # vehicle_charging_power_max = vehicle.charging_power_max[0]
+        elif self.agent.charging_stats[3] == ChargerType.mcs.value:
+            # vehicle_charging_power_max = vehicle.charging_power_max[1]
+            c_rate_max = self.charging_curve_mcs(self.agent.soc)
+        # elif vehicle.charging_stats[3] == 2:
+        #     # vehicle_charging_power_max = vehicle.charging_power_max[1]
+        #     c_rate_max = vehicle.charging_curve_lpc(vehicle.soc)
+        
+        power_charging_max = c_rate_max * self.battery_capacity
+
+        return power_charging_max
+
+
+
+class BatteryModelBasic(BatteryModelBase):
+    def battery_charging(self, station_power_max, soc_start, soc_goal, charger_type, dt, substeps):
+
+        h = dt / substeps
+        soc = soc_start
+        total_energy = 0.0
+        total_current = 0.0
+
+        for _ in range(substeps):
+            # Use linear interpolation to find the OCV and internal resistance at the current SOC
+            ocv = np.interp(soc, self.agent.battery_class.ocv_charge[:, 0], self.agent.battery_class.ocv_charge[:, 1])
+            # Get the resistance for charging at the current SOC
+            resistance_internal = np.interp(soc, self.agent.battery_class.resistance_internal[:, 0], self.agent.battery_class.resistance_internal[:, 1])
+            # Set charging power negative for charging calculation
+            charging_power_max = -min(self.agent.vehicle_class.charging_power_max[charger_type], station_power_max) * 1000
+
+            discriminant = ocv**2 - 4 * charging_power_max * resistance_internal
+            battery_current = (ocv - np.sqrt(discriminant)) / (2 * resistance_internal)
+            pack_voltage = ocv - battery_current * resistance_internal
+
+            # Limit by pack voltage
+            if pack_voltage > self.agent.battery_class.pack_voltage_max:
+                pack_voltage = self.agent.battery_class.pack_voltage_max
+                battery_current = (ocv - pack_voltage) / resistance_internal
+                charging_power = pack_voltage * battery_current
+            else:
+                charging_power = charging_power_max
+
+            charging_power = -charging_power
+            delta_soc = -battery_current * h / (self.agent.battery_class.battery_capacity * 3600)
+
+            # Prevent overcharging
+            if (soc + delta_soc) - soc_goal > 1e-6:
+                delta_soc = soc_goal - soc
+
+            soc += delta_soc
+            total_energy += charging_power * h
+            total_current += battery_current
+
+            if soc >= soc_goal:
+                break
+        
+        avg_power = total_energy / dt
+        avg_c_rate = total_current / substeps / self.agent.battery_class.battery_capacity
+        
+        return abs(avg_power), abs(avg_c_rate), soc - soc_start
+
+
+
+    def battery_discharging(self, power_req_total=None, soc_start=None, vehicle_velocity=None, dt=None, substeps=None):
+        """
+        if vehicle_velocity > 50/3.6:  # 50 km/h in m/s
+            delta_soc = - (self.agent.consumption_parametrization[1] / 1000 * vehicle_velocity * dt / 3600.0)  # Highway consumption
+        else:
+            delta_soc = - (self.agent.consumption_parametrization[0] / 1000 * vehicle_velocity * dt / 3600.0)  # Urban consumption
+        return 0.0, 0.0, delta_soc
+        """
+
+        h = dt / substeps   # in seconds
+        soc = soc_start
+        total_energy = 0.0
+        total_current = 0.0
+
+        # Energy used in this substep:
+        if vehicle_velocity > 50/3.6:  # 50 km/h in m/s
+            consumption_kWh_km = (self.agent.consumption_parametrization[1])  # in kWh/km
+        else:
+            consumption_kWh_km = (self.agent.consumption_parametrization[0])  # in kWh/km
+
+        power_req = consumption_kWh_km * 3600 * vehicle_velocity     # in W
+
+        for _ in range(substeps):
+            ocv = np.interp(soc, self.agent.battery_class.ocv_charge[:, 0], self.agent.battery_class.ocv_charge[:, 1])  # in V
+            resistance_internal = np.interp(soc, self.agent.battery_class.resistance_internal[:, 0], self.agent.battery_class.resistance_internal[:, 2]) # in Ohm
+            discriminant = ocv ** 2 - 4 * power_req * resistance_internal   # in V^2
+            if discriminant < 0:
+                # Set power_req_total to the maximum possible power
+                power_req = ocv ** 2 / (4 * resistance_internal)
+                discriminant = 0.0
+                # print(f"Warning: Requested power exceeds maximum possible power. Setting to max possible: {power_req:.2f} W, OCV: {ocv:.2f} V, Internal Resistance: {resistance_internal:.4f} Ohm")
+            # else:
+            #     power_available = power_req_avg
+            #     # print(f"BET ID {self.agent.unique_id}, Substep {_}: Requested power: {power_req_avg:.2f} W, OCV: {ocv:.2f} V, Internal Resistance: {resistance_internal:.4f} Ohm")
+            
+            battery_current = (ocv - np.sqrt(discriminant)) / (2 * resistance_internal)
+            delta_soc = -battery_current * h / (self.agent.battery_class.battery_capacity * 3600)
+            # if battery_current != 0:
+            #     print(f"timestep={_*h} s, I={battery_current:.6f} A, {delta_soc:.6f} delta SOC, {power_req:.2f} W, OCV: {ocv:.2f} V, R_int: {resistance_internal:.4f} Ohm")
+            soc += delta_soc
+            total_energy += power_req * h # Convert Ws
+            total_current += battery_current
+
+            # if soc <= 0.0:
+            #     soc = 0.0
+            #     # print(f"Warning: BET ID {self.agent.unique_id} has reached 0% SOC during discharging calculation. Stopping discharge at this point.")
+            #     break
+        
+        avg_power = total_energy / dt  # Convert back to W
+        avg_c_rate = total_current / substeps / self.agent.battery_class.battery_capacity
+        # print(self.agent.unique_id, avg_power, avg_c_rate, soc - soc_start, total_energy)
+        return abs(avg_c_rate), abs(avg_power), soc - soc_start
+        
+
+
+class BatteryModelAdvanced(BatteryModelBase):
+    def battery_charging(self, station_power_max, soc_start, soc_goal, charger_type, dt, substeps):
+
+        h = dt / substeps
+        soc = soc_start
+        total_energy = 0.0
+        total_current = 0.0
+
+        for _ in range(substeps):
+            # Use linear interpolation to find the OCV and internal resistance at the current SOC
+            ocv = np.interp(soc, self.agent.battery_class.ocv_charge[:, 0], self.agent.battery_class.ocv_charge[:, 1])
+            # Get the resistance for charging at the current SOC
+            resistance_internal = np.interp(soc, self.agent.battery_class.resistance_internal[:, 0], self.agent.battery_class.resistance_internal[:, 1])
+            # Set charging power negative for calculation
+            charging_power_max = -min(self.agent.vehicle_class.charging_power_max[charger_type], station_power_max) * 1000
+
+            discriminant = ocv**2 - 4 * charging_power_max * resistance_internal
+            battery_current = (ocv - np.sqrt(discriminant)) / (2 * resistance_internal)
+            pack_voltage = ocv - battery_current * resistance_internal
+
+            # Limit by pack voltage
+            if pack_voltage > self.agent.battery_class.pack_voltage_max:
+                pack_voltage = self.agent.battery_class.pack_voltage_max
+                battery_current = (ocv - pack_voltage) / resistance_internal
+                charging_power = pack_voltage * battery_current
+            else:
+                charging_power = charging_power_max
+
+            charging_power = abs(charging_power)  # Set charging power back to positive for output
+            delta_soc = abs(battery_current * h / (self.agent.battery_class.battery_capacity * 3600))
+
+            # Prevent overcharging
+            if (soc + delta_soc) - soc_goal > 1e-6:
+                delta_soc = soc_goal - soc
+
+            soc += delta_soc
+            total_energy += charging_power * h
+            total_current += abs(battery_current)
+
+            if soc >= soc_goal:
+                break
+        
+        avg_power = total_energy / dt
+        avg_c_rate = total_current / substeps / self.agent.battery_class.battery_capacity
+        
+        return avg_power, avg_c_rate, soc - soc_start
+    
+
+        #     c_rate = abs(battery_current / self.agent.battery_class.battery_capacity)  # Use the real battery capacity for C-rate calculation
+        #     delta_soc = abs(battery_current * dt / (self.agent.battery_class.battery_capacity * 3600))
+
+        # # # Use the specific charging curve, depending on if CCS or MCS is used
+        # # if self.agent.charging_stats[3] == ChargerType.ccs.value:
+        # #     c_rate_max = self.charging_curve_ccs(self.agent.soc)
+        # # elif self.agent.charging_stats[3] == ChargerType.mcs.value:
+        # #     c_rate_max = self.charging_curve_mcs(self.agent.soc)
+        
+        # # # TODO: R_int correct berechnen
+        # # # TODO: Berechnung hier stimmt noch nicht
+        # # R_int_charge = self.agent.battery_properties[4] * self.agent.battery_resistance_internal(self.agent.soc) / self.agent.battery_properties[3]
+        # # # R_int_charge = self.agent.battery_properties[4] / (self.agent.battery_properties[3] * (1 / self.agent.battery_resistance_internal(self.agent.soc)))
+        # # U_charge = self.agent.battery_charge_ocv(self.agent.soc)
+        # # # c_rate_max = vehicle.charging_curve(vehicle.soc)
+        # # I_charge = c_rate_max * self.agent.battery_properties[5]    # vehicle.battery_properties[5] = Q_battery = cell_capacity * n_cell_parallel       #vehicle.cell_properties[0] * vehicle.cell_properties[1]
+        # # power_charging_max = (U_charge ** 2 - (U_charge - 2 * R_int_charge * I_charge) ** 2) / (4 * R_int_charge)
+        
+        
+
+        
+
+        # discriminant = ocv ** 2 - 4 * charging_power_max * resistance_internal
+        
+        # # if discriminant < 0:
+        # #     # Set charging_power_max to the maximum possible power (which occurs at the vertex of the parabola defined by the OCV and internal resistance)
+        # #     charging_power_max = ocv ** 2 / (4 * resistance_internal)
+        # #     discriminant = 0.0
+        # #     print(f"Requested charging power exceeds maximum possible power. Setting to max possible: {charging_power_max:.2f} W, OCV: {ocv:.2f} V, Internal Resistance: {resistance_internal:.4f} Ohm")
+        # battery_current = (ocv - np.sqrt(discriminant)) / (2 * resistance_internal)
+        # pack_voltage = ocv - battery_current * resistance_internal
+        
+        # # print(discriminant, np.sqrt(discriminant), soc_start, ocv, resistance_internal, charging_power_max, battery_current, pack_voltage, self.agent.battery_class.pack_voltage_max)
+        # # print(f"Pack voltage before limit: {pack_voltage:.2f} V, battery current before limit: {battery_current:.2f} A, charging power before limit: {-charging_power_max:.2f} W")
+        
+        # # print(discriminant, np.sqrt(discriminant), soc_start, ocv, resistance_internal, charging_power, battery_current, pack_voltage, self.agent.battery_class.pack_voltage_max)
+        
+        
+        # # print(f"BET-ID: {self.agent.unique_id}, timestep: {self.agent.model.timestep}, Charging: soc={self.agent.soc:.4f}, current capacity={self.agent.soc*self.agent.battery_class.battery_capacity:.2f} Ah, resistance_internal={resistance_internal:.4f} Ohm, pack_voltage={pack_voltage:.2f} V, pack_current={battery_current:.2f} A, charging_power={charging_power:.2f} W, c_rate={c_rate:.2f}, delta_soc={delta_soc:.4f}")
+        # # # Limit the power
+        # # charging_power = pack_voltage * battery_current
+        # # if charging_power > charging_power_max:
+        # #     charging_power = charging_power_max
+        # #     battery_current = charging_power / pack_voltage
+
+        
+            
+        # return charging_power, c_rate, delta_soc
+
+
+    def battery_discharging(self, power_req_total, dt):
+        #TODO: Not working at the moment
+        # Use linear interpolation to find the OCV and internal resistance at the current SOC
+        # Make requested power negative for discharging calculation
+        # power_req_total = -power_req_total
+        
+        ocv = np.interp(self.agent.soc, self.agent.battery_class.ocv_charge[:, 0], self.agent.battery_class.ocv_charge[:, 1])
+        # Get the resistance for charging at the current SOC
+        resistance_internal = np.interp(self.agent.soc, self.agent.battery_class.resistance_internal[:, 0], self.agent.battery_class.resistance_internal[:, 2])
+
+        discriminant = ocv ** 2 - 4 * power_req_total * resistance_internal
+        if discriminant < 0:
+            # Set power_req_total to the maximum possible power (which occurs at the vertex of the parabola defined by the OCV and internal resistance)
+            # print(f": Requested power: {power_req_total:.2f} W")
+            power_available = ocv ** 2 / (4 * resistance_internal)
+            discriminant = 0.0
+        else:
+            power_available = power_req_total
+            
+            # print(f": Requested power: {power_req_total:.2f} W, OCV: {ocv:.2f} V, Internal Resistance: {resistance_internal:.4f} Ohm")
+        # charging_power_max = min(self.agent.vehicle_class.charging_power_max[self.agent.charging_stats[3]], station_power_max)
+        battery_current = (ocv - np.sqrt(discriminant)) / (2 * resistance_internal)
+
+        c_rate = abs(battery_current / self.agent.battery_class.battery_capacity)  # Use the real battery capacity for C-rate calculation
+        delta_soc = c_rate * dt / 3600.0
+        
+        return c_rate, delta_soc, power_available

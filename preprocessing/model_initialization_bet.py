@@ -19,7 +19,7 @@ import time
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from src.models.vehicle.vehicle_class import VehicleClass
-from src.models.vehicle.battery_class import BatteryCellClass
+from src.models.battery.battery_class import BatteryCellClass
 
 # simple tick helper to measure elapsed time between calls
 _last_tick_time = None
