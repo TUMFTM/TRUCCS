@@ -160,7 +160,9 @@ class VehicleLongitudinalModel:
         # print(f"Vehicle Model DT: v_avg={velocity_avg:.2f} m/s, total_force={total_force:.2f} N, power_traction={power_traction:.2f} W")
         power_total = power_traction + self.agent.vehicle_class.power_aux_consumers  # Total power in Watts
 
-        c_rate, delta_soc, power_available = self.agent.battery_model.battery_discharging(power_total, dt)
+        # c_rate, power_available, delta_soc = self.agent.battery_model.battery_discharging(power_total, dt)
+        c_rate, power_available, delta_soc = self.agent.battery_model.battery_discharging(power_total=power_total, soc_start=self.agent.soc, vehicle_velocity=self.agent.velocity, dt=dt, substeps=self.agent.battery_model_substeps)
+
 
         # Recalculate velocity change based on available power (accounting for limits)
         if power_total > power_available:
@@ -199,5 +201,3 @@ def vehicle_model_segment(vehicle, route_segments):
         energy_consumed = power_total * segment_time / 3600  # Energy in Wh
 
     return energy_consumed
-
-
