@@ -13,7 +13,7 @@ class BatteryCellClass:
     pack_voltage_max: Optional[float] = None,  # in V
     resistance_internal: Optional[NDArray[np.float64]] = None,
     ocv_charge: Optional[NDArray[np.float64]] = None,
-    # ocv_discharge: Optional[NDArray[np.float64]] = None,
+    ocv_discharge: Optional[NDArray[np.float64]] = None,
     n_cell_total: Optional[int] = None,
     n_cell_serial: Optional[int] = None,
     n_cell_parallel: Optional[int] = None,

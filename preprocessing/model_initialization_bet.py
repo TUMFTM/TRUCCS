@@ -1139,18 +1139,19 @@ def _create_battery_profiles(params, battery_type, vehicle_voltage, battery_ener
     # Normalize SOC to 0-100%
     resistance_internal[:, 0] = (resistance_internal[:, 0] - soc_min) / (soc_max - soc_min)
     ocv_charge[:, 0] = (ocv_charge[:, 0] - soc_min) / (soc_max - soc_min)
+    ocv_discharge = ocv_charge.copy()  # Use the same curve for discharge for now
     # ocv_discharge[:, 0] = (ocv_discharge[:, 0] - soc_min) / (soc_max - soc_min)
 
     battery_profile = BatteryCellClass(
         battery_mass=profile_data['cell_mass'] * n_cell_total * n_battery_packs / profile_data['cell_to_pack_ratio'],   # in kg
         battery_capacity=capacity_pack_real * n_battery_packs * (soc_max - soc_min),   # in Ah
         pack_capacity=capacity_pack_real * (soc_max - soc_min),  # in Ah
-        pack_voltage_min=ocv_charge[0,1],  # in V
+        pack_voltage_min=ocv_discharge[0, 1],  # in V
         pack_voltage_nom=profile_data['cell_voltage_nom'] * n_cell_serial,  # in V
-        pack_voltage_max=ocv_charge[-1,1],  # in V
+        pack_voltage_max=ocv_charge[-1, 1],  # in V
         resistance_internal=resistance_internal,
         ocv_charge=ocv_charge,
-        # ocv_discharge=ocv_discharge,
+        ocv_discharge=ocv_discharge,
         n_cell_total=n_cell_total,
         n_cell_serial=n_cell_serial,
         n_cell_parallel=n_cell_parallel,

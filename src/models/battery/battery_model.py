@@ -110,7 +110,7 @@ class BatteryModelBasic(BatteryModelBase):
         power_req = consumption_kWh_km * 3600 * vehicle_velocity     # in W
 
         for _ in range(substeps):
-            ocv = np.interp(soc, self.agent.battery_class.ocv_charge[:, 0], self.agent.battery_class.ocv_charge[:, 1])  # in V
+            ocv = np.interp(soc, self.agent.battery_class.ocv_discharge[:, 0], self.agent.battery_class.ocv_discharge[:, 1])  # in V
             resistance_internal = np.interp(soc, self.agent.battery_class.resistance_internal[:, 0], self.agent.battery_class.resistance_internal[:, 2]) # in Ohm
             discriminant = ocv ** 2 - 4 * power_req * resistance_internal   # in V^2
             if discriminant < 0:
