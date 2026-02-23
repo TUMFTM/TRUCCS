@@ -45,6 +45,8 @@ class BatteryModelBasic(BatteryModelBase):
         soc = soc_start
         total_energy = 0.0
         total_current = 0.0
+        if charger_type == ChargerType.lpc.value:
+            charger_type = ChargerType.ccs.value  # Use CCS curve for LPC chargers, as they are not supported by the battery model directly
 
         for _ in range(substeps):
             # Use linear interpolation to find the OCV and internal resistance at the current SOC
