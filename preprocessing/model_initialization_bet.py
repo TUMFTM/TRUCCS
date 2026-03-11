@@ -1272,8 +1272,8 @@ def get_input_files(params, transformer, truck_profiles):
     # Only keep the relevant columns id, lon, lat
     cpo_list["lon"] = cpo_list["location"].str[0]
     cpo_list["lat"] = cpo_list["location"].str[1]
-    # In MESA Agent indexation starts at 1 -> add +1 to agent_id
-    cpo_list['agent_id'] = cpo_list['agent_id'] + 1
+
+    cpo_list['agent_id'] = cpo_list['agent_id']
     df_charging_infrastructure = cpo_list[['agent_id', 'lon', 'lat']].copy()
     # Rename agent_id to id
     df_charging_infrastructure.rename(columns={'agent_id': 'id'}, inplace=True)

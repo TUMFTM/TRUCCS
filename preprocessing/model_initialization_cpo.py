@@ -188,7 +188,8 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
 
 
     df_cpo_agents = pd.DataFrame({
-        "agent_id": range(len(cpo_node_ids)),
+        # Let agent_id start at 1:
+        "agent_id": [i + 1 for i in range(len(cpo_node_ids))],      #In MESA Agent indexation starts at 1
         "location": [[float(df_charging_infrastructure.at[cpo_id, 'lon']), float(df_charging_infrastructure.at[cpo_id, 'lat'])] for cpo_id in cpo_node_ids],
         "site_power_max": site_power_max,                     # in [kVA]
         "charging_power_max": site_power_max,

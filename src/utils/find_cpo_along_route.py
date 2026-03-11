@@ -62,20 +62,37 @@ def station_candidates_along_route(route_edge_ids, station_reachability_forth, s
         print(f"Warning: Invalid route_edge_ids: {type(route_edge_ids)}. Returning empty results.")
         return None
     
+    # for eid in route_edge_ids:
+    #     try:
+    #         # Convert to int for consistent comparison with station_reachability keys
+    #         eid_int = int(eid)
+    #         # Only consider stations that are reachable in both directions (forth and back) to ensure they are truly along the route
+    #         if eid_int in station_reachability_forth:
+    #             # This segment is within x mins to these stations
+    #             found_station_ids_forth.update(station_reachability_forth[eid_int])
+    #         if eid_int in station_reachability_back:
+    #             # This segment is within x mins from these stations
+    #             found_station_ids_back.update(station_reachability_back[eid_int])
+    #     except (ValueError, TypeError):
+    #         # Skip invalid edge IDs
+    #         continue
+    get_forth = station_reachability_forth.get
+    get_back = station_reachability_back.get
+
     for eid in route_edge_ids:
         try:
-            # Convert to int for consistent comparison with station_reachability keys
             eid_int = int(eid)
-            # Only consider stations that are reachable in both directions (forth and back) to ensure they are truly along the route
-            if eid_int in station_reachability_forth:
-                # This segment is within x mins to these stations
-                found_station_ids_forth.update(station_reachability_forth[eid_int])
-            if eid_int in station_reachability_back:
-                # This segment is within x mins from these stations
-                found_station_ids_back.update(station_reachability_back[eid_int])
         except (ValueError, TypeError):
-            # Skip invalid edge IDs
             continue
+
+        s_forth = get_forth(eid_int)
+        if s_forth:
+            found_station_ids_forth.update(s_forth)
+
+        s_back = get_back(eid_int)
+        if s_back:
+            found_station_ids_back.update(s_back)
+
     # Take intersection of forth and back reachable stations to ensure they are along the route
     found_station_ids = found_station_ids_forth & found_station_ids_back
     
