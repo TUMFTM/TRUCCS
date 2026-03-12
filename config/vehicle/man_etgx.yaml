@@ -70,4 +70,4 @@ vehicle_voltage: 800
 # MCS possible? 0-no, 1-yes
 mcs_enabled: True
 # Maximum charging power of vehicle [CCS, MCS] [kW]:
-charging_power_max: [375.0, 2000.0]
+charging_power_max: [375.0, 1000.0]
