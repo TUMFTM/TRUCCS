@@ -551,6 +551,7 @@ def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload
     #       -> Urban:   con_urban(GVW) = con_highway(GVW) * 2/3 = (0.371904469 kWh/km + 0.024356869*GVW) * 2/3
     # consumption_parametrization_m = (truck_params['consumption_parametrization'] + truck_params['consumption_dependency_payload'] * (payload_array - (truck_params['consumption_parametrization_mass'] - (truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty'])))) / 1000 # kWh/m
     
+    # Consumption parametrization in kWh/m, depending on payload and mass
     consumption_parametrization_highway = (df_valid_sampled['consumption_zero_mass'] + df_valid_sampled['consumption_slope_mass'] * (df_valid_sampled['payload'] + df_valid_sampled['mass_empty'])) / 1000
     consumption_parametrization_urban = consumption_parametrization_highway * df_valid_sampled['consumption_urban_factor']
     # consumption_parametrization_highway = (truck_params['consumption_zero_mass'] + truck_params['consumption_slope_mass'] * (payload_array + truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty'])) / 1000 # kWh/m
