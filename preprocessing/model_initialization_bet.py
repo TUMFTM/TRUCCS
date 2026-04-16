@@ -218,6 +218,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
             output_file=None  # Don't save intermediate chunks
         )
 
+
         # Get not routable entries and remove them
         routable_mask = routes_list_chunk['route_success']
         df_chunk_valid = df_chunk[routable_mask].reset_index(drop=False)
@@ -256,7 +257,8 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
                     stations_np,
                     enable_elevation_data,
                     station_reachability_forth,
-                    station_reachability_back
+                    station_reachability_back,
+                    graphhopper_router
                 )
                 for idx in range(len(routes_list_chunk_valid))
             ]
@@ -978,7 +980,7 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
 
 def process_single_route(args):
     """Process a single route with charging station mapping"""
-    transformer, transformer_reverse, idx, route, stations_np, enable_elevation_data, station_reachability_forth, station_reachability_back = args
+    transformer, transformer_reverse, idx, route, stations_np, enable_elevation_data, station_reachability_forth, station_reachability_back, router = args
 
     try:
         # route may be a pandas Series or a dict depending on how it's passed; handle both
@@ -1016,7 +1018,8 @@ def process_single_route(args):
             stations_np=stations_np,
             station_reachability_forth=station_reachability_forth,
             station_reachability_back=station_reachability_back,
-            route_geometry_3035=route_geometry_3035
+            route_geometry_3035=route_geometry_3035,
+            router=router
         )
         # print(tick(f"Finished charging station search {idx}"))
         # print(tick(f"Start charging station mapping initialization {idx}"))

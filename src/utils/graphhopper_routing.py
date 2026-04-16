@@ -159,7 +159,7 @@ class GraphHopperRouter:
         point: Tuple[float, float], # (lon, lat) coordinates
         reverse_flow: bool = True,
         time_limit: int = 180,  # seconds
-        columns: str = "edge_id",
+        columns: Tuple[str, str, str] = ('edge_id', 'longitude', 'latitude'),
         profile: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
@@ -175,7 +175,7 @@ class GraphHopperRouter:
         params = {
             "point": f"{point[1]},{point[0]}",  # GraphHopper expects lat,lon
             "time_limit": time_limit,
-            "columns": columns,
+            "columns": ",".join(columns) if isinstance(columns, (tuple, list)) else columns,
             "reverse_flow": str(reverse_flow).lower(),
             "profile": profile if profile else self.profile,
         }

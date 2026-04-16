@@ -554,6 +554,7 @@ def map_stations_to_segments(segments, stations):
 
     for s in range(len(stations)):
         d = stations[s][3]  # dist_along_route
+        t_detour = float(stations[s][4])
         seg_idx = idxs[s]
 
         if seg_idx == n:
@@ -568,7 +569,7 @@ def map_stations_to_segments(segments, stations):
 
             # interpolate arrival time
             time_span = seg[3] - seg[2]  # cum_time_out - cum_time_in
-            # compute time and fraction
+            # compute time and fraction and add half of the detour time
             time_at = float(seg[2] + f * time_span)
             frac = float(f)
 
@@ -576,7 +577,7 @@ def map_stations_to_segments(segments, stations):
             lon = float(stations[s][1])
             lat = float(stations[s][2])
 
-            st = [sid, lat, lon, d, time_at, frac]
+            st = [sid, lat, lon, d, time_at, frac, t_detour]  # station info with mapping details
             # attach copied station to segment
             seg[8].append(st)
                 
