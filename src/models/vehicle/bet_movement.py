@@ -7,6 +7,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from utils.enums import ChargerType, StopType
 from utils.enums import BETActivity, BETActivityGoal
+from environment.traffic import real_world_delay_model
 
 
 class BaseMovement(ABC):
@@ -329,6 +330,11 @@ class BETMovementBasicModel(BaseMovement):
 
             seg = self.agent.route_segments[seg_idx]
             self.agent.velocity = (seg[5] - seg[4]) / (seg[3] - seg[2]) if (seg[3] - seg[2]) > 0 else 0.0
+
+            if self.agent.model.real_world_delay:
+                delay_factor = self.agent.model.real_world_delay_model(self.agent.model, self.agent)
+                self.agent.velocity *= delay_factor
+
             # Check if planned charging station is on this segment 
             if self.agent.planned_charging_stop[1] in [cpo_info[0] for cpo_info in seg[8]]:
                 cpo_segment_proportion = next(
