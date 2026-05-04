@@ -137,7 +137,7 @@ class BatteryModelBasic(BatteryModelBase):
             #     # print(f"Warning: BET ID {self.agent.unique_id} has reached 0% SOC during discharging calculation. Stopping discharge at this point.")
             #     break
         
-        avg_power = total_energy / dt  # Convert back to W
+        avg_power = total_energy / dt if dt != 0.0 else 0.0  # Convert back to W
         avg_c_rate = total_current / substeps / self.agent.battery_class.battery_capacity
         # print(self.agent.unique_id, avg_power, avg_c_rate, soc - soc_start, total_energy)
         return abs(avg_c_rate), abs(avg_power), soc - soc_start

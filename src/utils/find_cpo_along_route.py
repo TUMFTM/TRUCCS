@@ -75,7 +75,7 @@ def build_station_map_back(stations, router, time_limit=180):
     return station_reachability_back
 
 
-def station_candidates_along_route(route_edge_ids, station_reachability_forth, station_reachability_back, stations_np, router):
+def station_candidates_along_route(route_edge_ids, station_reachability_forth, station_reachability_back, stations_np, router, calculate_detour_times=True):
     if stations_np is None or len(stations_np) == 0:
         return None
 
@@ -166,6 +166,7 @@ def station_candidates_along_route(route_edge_ids, station_reachability_forth, s
         station_reachability_back=station_reachability_back,
         found_stations_forth=found_stations_forth,
         found_stations_back=found_stations_back,
+        calculate_detour_times=calculate_detour_times
     )
 
     # Create output numpy array from stations_np_update and detour_times
@@ -193,13 +194,16 @@ def station_candidates_along_route(route_edge_ids, station_reachability_forth, s
     #     return None
 
 
-def calculate_shortest_detour_time(router, stations_np_update, station_reachability_forth, station_reachability_back, found_stations_forth, found_stations_back):
+def calculate_shortest_detour_time(router, stations_np_update, station_reachability_forth, station_reachability_back, found_stations_forth, found_stations_back, calculate_detour_times=True):
     # create empty list and skip the detour time calculation
     # detour_times = [(0, 0.0)] * len(stations_np_update)
     # Calculate the shortest detour time for each candidate station based on the reachable edges in both directions
     # Only take the lon and lat from found_edge_ids_forth and found_edge_ids_back to calculate detour time, as they represent the actual edges along the route that are reachable from the station
     
     detour_times = []
+    if not calculate_detour_times:
+        return [(station_id, np.nan) for station_id in stations_np_update[:, 0]]
+    
     for station in stations_np_update:
         station_id = station[0]
         station_detour_time_forth = float('inf')
@@ -290,7 +294,7 @@ def calculate_shortest_detour_time(router, stations_np_update, station_reachabil
     return detour_times
 
 
-def find_charging_stations_along_route(route_edge_ids, route_coordinates, stations_np, station_reachability_forth, station_reachability_back, route_geometry_3035=None, router=None) -> np.ndarray:
+def find_charging_stations_along_route(route_edge_ids, route_coordinates, stations_np, station_reachability_forth, station_reachability_back, route_geometry_3035=None, router=None, calculate_detour_times=True) -> np.ndarray:
     if route_geometry_3035 is not None:
         # Use pre-transformed geometry if provided
         route_line_meters = route_geometry_3035
@@ -309,7 +313,8 @@ def find_charging_stations_along_route(route_edge_ids, route_coordinates, statio
         station_reachability_forth=station_reachability_forth,
         station_reachability_back=station_reachability_back,
         stations_np=stations_np,
-        router=router
+        router=router,
+        calculate_detour_times=calculate_detour_times
     )
 
     # Distance calculation

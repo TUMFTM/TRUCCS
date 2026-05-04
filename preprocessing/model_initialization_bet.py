@@ -140,6 +140,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
     routing_profile = params.get('routing_profile', 'car')
     max_detour_time = params.get("cpo_max_detour_time", 180)  # seconds
     enable_elevation_data = params.get('enable_elevation_data', False)
+    calculate_detour_times = params.get('calculate_detour_times', True)
     
     # Initialize GraphHopper router once
     graphhopper_router = GraphHopperRouter(
@@ -258,7 +259,8 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
                     enable_elevation_data,
                     station_reachability_forth,
                     station_reachability_back,
-                    graphhopper_router
+                    graphhopper_router,
+                    calculate_detour_times
                 )
                 for idx in range(len(routes_list_chunk_valid))
             ]
@@ -980,7 +982,7 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
 
 def process_single_route(args):
     """Process a single route with charging station mapping"""
-    transformer, transformer_reverse, idx, route, stations_np, enable_elevation_data, station_reachability_forth, station_reachability_back, router = args
+    transformer, transformer_reverse, idx, route, stations_np, enable_elevation_data, station_reachability_forth, station_reachability_back, router, calculate_detour_times = args
 
     try:
         # route may be a pandas Series or a dict depending on how it's passed; handle both
@@ -1019,7 +1021,8 @@ def process_single_route(args):
             station_reachability_forth=station_reachability_forth,
             station_reachability_back=station_reachability_back,
             route_geometry_3035=route_geometry_3035,
-            router=router
+            router=router,
+            calculate_detour_times=calculate_detour_times
         )
         # print(tick(f"Finished charging station search {idx}"))
         # print(tick(f"Start charging station mapping initialization {idx}"))
