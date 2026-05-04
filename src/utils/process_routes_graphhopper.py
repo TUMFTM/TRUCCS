@@ -140,6 +140,7 @@ def routing_with_graphhopper_batch(
 
         # Parse route_coordinates if stored as strings (from CSV), handling NaN values
         def safe_literal_eval(val):
+            """Parse a string as a Python literal, returning None on failure or empty input."""
             if pd.isna(val) or val == '' or val == 'nan':
                 return None
             try:
@@ -384,6 +385,7 @@ def process_route_with_graphhopper(
 
     # Helper function to find closest coordinate and get elevation (uses meters)
     def get_elevation_at_point(x, y):
+        """Return the elevation at the given EPSG:3035 coordinate by nearest-neighbor lookup."""
         dists = (coords_3035_array[:, 0] - x)**2 + (coords_3035_array[:, 1] - y)**2
         # dists = (coords_3035_array[last_idx:len(coords_3035_array)-1, 0] - x)**2 + (coords_3035_array[last_idx:len(coords_3035_array)-1, 1] - y)**2
         closest_idx = np.argmin(dists)

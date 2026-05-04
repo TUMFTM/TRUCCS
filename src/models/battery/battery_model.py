@@ -21,6 +21,7 @@ class BatteryModelBase(ABC):
 
 class BatteryModelSimple(BatteryModelBase):
     def battery_charging(self):
+        """Return the maximum charging power based on the C-rate curve for the active charger type."""
         # Use the specific charging curve, depending on if CCS or MCS is used
         if self.agent.charging_stats[3] == ChargerType.ccs.value:
             c_rate_max = self.charging_curve_ccs(self.agent.soc)
@@ -40,7 +41,7 @@ class BatteryModelSimple(BatteryModelBase):
 
 class BatteryModelBasic(BatteryModelBase):
     def battery_charging(self, station_power_max, soc_start, soc_goal, charger_type, dt, substeps):
-
+        """Simulate CC-CV charging for one timestep and return average power, C-rate, and SOC delta."""
         h = dt / substeps
         soc = soc_start
         total_energy = 0.0
@@ -90,6 +91,7 @@ class BatteryModelBasic(BatteryModelBase):
 
 
     def battery_discharging(self, power_req_total=None, soc_start=None, vehicle_velocity=None, dt=None, substeps=None):
+        """Compute SOC reduction from the required power demand for one timestep using an OCV-resistance model."""
         """
         if vehicle_velocity > 50/3.6:  # 50 km/h in m/s
             delta_soc = - (self.agent.consumption_parametrization[1] / 1000 * vehicle_velocity * dt / 3600.0)  # Highway consumption
@@ -146,7 +148,7 @@ class BatteryModelBasic(BatteryModelBase):
 
 class BatteryModelAdvanced(BatteryModelBase):
     def battery_charging(self, station_power_max, soc_start, soc_goal, charger_type, dt, substeps):
-
+        """Simulate advanced CC-CV charging for one timestep and return average power, C-rate, and SOC delta."""
         h = dt / substeps
         soc = soc_start
         total_energy = 0.0
@@ -243,6 +245,7 @@ class BatteryModelAdvanced(BatteryModelBase):
 
 
     def battery_discharging(self, power_req_total, dt):
+        """Compute SOC reduction from total power demand over one timestep using OCV and internal resistance."""
         #TODO: Not working at the moment
         # Use linear interpolation to find the OCV and internal resistance at the current SOC
         # Make requested power negative for discharging calculation

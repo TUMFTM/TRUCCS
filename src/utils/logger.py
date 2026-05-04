@@ -49,7 +49,7 @@ class NumpyLogger:
         self._local_state_list.append((agent_id, tuple(args)))
 
     def concatenate_global_states(self, tick):
-
+        """Gather per-rank local state lists into the global state log array."""
         self._global_state_list = self._comm.gather(self._local_state_list, root=0)
 
         for rank_data in self._global_state_list:
@@ -381,6 +381,7 @@ class NumpyLogger:
 
 
 def serialize_array(x):
+    """Serialize a numpy array, list, tuple, or deque to a JSON string."""
     if isinstance(x, np.ndarray):
         return json.dumps(x.tolist())
     elif isinstance(x, (list, tuple, deque)):
@@ -389,6 +390,7 @@ def serialize_array(x):
         return json.dumps(x)
 
 def create_property_log_reporters():
+    """Return reporter dicts that extract static CPO and BET property values for the property log."""
     cpo_property_reporter = {
         'position': lambda agent: serialize_array(agent.position),
         'site_power_max': 'site_power_max',
@@ -486,6 +488,7 @@ def create_property_log_reporters():
     return cpo_property_reporter, bet_property_reporter
 
 def create_state_log_reporters():
+    """Return reporter dicts that extract per-timestep BET and CPO state values for the state log."""
     bet_state_reporter = {
         # 'time': 'time_of_day',
         'start_time': 'start_time',
@@ -534,5 +537,6 @@ def create_state_log_reporters():
     
 
 def model_log_reporter():
+    """Return a reporter dict that extracts global model-level metrics for the model log."""
     model_reporter = {"bet_activity": "bet_activity"}
     return model_reporter

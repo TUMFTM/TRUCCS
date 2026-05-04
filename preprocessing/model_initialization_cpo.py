@@ -25,7 +25,7 @@ from src.utils.enums import BETActivity, BETArrival, BETActivityGoal, BETDestina
 # agent_id, location, network_node, site_power_max, charging_power_max, eigenverbrauchskurve, n_cp, n_queue_spots, n_parking_spots, booking_intelligence, energy_management_intelligence, behaviour_intelligence, additional_services, n_cp_available, n_queueing, n_parking, n_arrival, current_eigenconsumtion, current_charging_power, current_available_power_site, charge_points, queue_spots, parking_spots, arrived_list, total_energy_charged, charging_price, reservation_price
 
 def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_area_poly):
-
+    """Filter charging infrastructure to the simulation area and build the CPO agent initialisation DataFrame."""
     # Only implement the CPO located inside the simulation world area
     # new_cpo_nodes = df_new_cpo_nodes[['node_id', 'lon', 'lat']].to_numpy()  # Convert to numpy array
     # # Create Point geometries
@@ -234,6 +234,7 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
 
 
 def get_input_files(params):
+    """Load charging infrastructure CSV and derive the simulation area polygon from state border geodata."""
     # G_simulation = ox.load_graphml(filepath=params['G_simulation'])
     # G_simulation = ox.project_graph(G_simulation, to_crs="EPSG:3035")
     # G_global = ox.load_graphml(filepath=params['G_global'])

@@ -33,6 +33,7 @@ class BaseMovement(ABC):
     #     return acc_pos if sign > 0 else acc_neg
 
     def update_bet_state(self) -> None:
+        """Update the agent's activity and goal state upon arrival at the planned stop."""
         if self.agent.planned_charging_stop[4] == StopType.onroute.value:
             self.agent.activity_goal = BETActivityGoal.onroute_break
             self.agent.activity = BETActivity.arrived_cpo

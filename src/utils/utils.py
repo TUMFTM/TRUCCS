@@ -31,6 +31,7 @@ def find_free_filename(file_path: str) -> Path:
 
 # Helper to parse values that may be stored as native lists/arrays in parquet
 def _parse_value(v):
+    """Parse a value that may be a JSON string, Python literal, or native list/array."""
     if isinstance(v, (list, tuple, np.ndarray)):
         return v
     if isinstance(v, str):
@@ -45,6 +46,7 @@ def _parse_value(v):
     
 # Convert non-parquet-serializable objects (Enums, numpy arrays, deque, timestamps) to primitives
 def serialize_cell(v):
+    """Convert Enums, numpy arrays, deques, and timestamps to parquet-serializable primitives."""
     if isinstance(v, PyEnum):
         return v.value
     if isinstance(v, np.ndarray):

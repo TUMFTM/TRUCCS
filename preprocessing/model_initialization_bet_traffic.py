@@ -26,19 +26,7 @@ from src.utils.graphhopper_routing import GraphHopperRouter
 from src.utils.road_grid import build_nuts3_road_grids, assign_random_coordinate
 
 def apply_world_area(df_global_population, params, transformer, transformer_reverse, area_poly, gdf_nuts_filtered):
-    """_summary_
-
-    Args:
-        df (_type_): _description_
-        params (_type_): _description_
-        transformer (_type_): _description_
-        transformer_reverse (_type_): _description_
-        area_poly (_type_): _description_
-        gdf_nuts_filtered (_type_): _description_
-
-    Returns:
-        _type_: _description_
-    """
+    """Assign coordinates, route through GraphHopper, and clip truck flows to the simulation area polygon."""
 
     area_boundary = area_poly.boundary
 
@@ -493,7 +481,8 @@ def process_routes_with_graphhopper(params, df, area_poly, area_boundary, transf
     return df
 
 
-def get_input_files(params): 
+def get_input_files(params):
+    """Load truck traffic flows, NUTS3 regions, and simulation area border from the configured file paths."""
     # Load raw traffic data (original input from create_population.py)
     df_trafficflow_load = pd.read_csv(params["truck_traffic_simarea_input_file"], delimiter=",")
 

@@ -440,7 +440,8 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
     
 
 
-def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload_distribution, avg_velocity_bins, start_time_dist_df, params):    
+def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload_distribution, avg_velocity_bins, start_time_dist_df, params):
+    """Sample and configure a BET agent population from truck traffic flows and return the initialised agent DataFrame."""
     # Filter for not empty rows and minimum route length
     # df_transport_population = df[(df['Trips'] != 0) & (df['Passes_SimArea'] == True) & ((df['Route_Length']) >= params["min_route_distance"] * 1000)].copy()
     df_transport_population = df[(df['num_tours_total'] != 0) &
@@ -666,6 +667,7 @@ def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload
 
 
 def _generate_payload_distribution(df_valid_sampled, df_payload_distribution, params):
+    """Sample payload values for each agent from a distance-binned bimodal distribution."""
     ## Calculate payload, based on bimodal distribution (empty tours and full tours)
     # Maximum payload of the truck
     # max_payload = truck_params['vehicle_mass_max'] - (truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty'])
@@ -711,6 +713,7 @@ def _generate_payload_distribution(df_valid_sampled, df_payload_distribution, pa
 
     # group by origin-destination pair and apply the loaded or unoaded tour sampling based on the probability of a loaded tour based on origin-destination pair and distance container
     def assign_loaded(group):
+        """Randomly assign loaded/unloaded flags within an O-D group based on the group's loaded-tour count."""
         n_loaded = int(group["num_tours_loaded"].iloc[0])
         n = len(group)
         n_loaded = min(n_loaded, n)
@@ -845,6 +848,7 @@ def _generate_payload_distribution(df_valid_sampled, df_payload_distribution, pa
 
 # Get avg_speed for a given distance
 def _get_avg_speed(avg_velocity_bins, distances):
+    """Look up average speed for each distance value from the velocity bin table, forward-filling any empty bins."""
     distances = distances.to_numpy() if hasattr(distances, "to_numpy") else np.asarray(distances)
     speeds = np.full(len(distances), None, dtype=object)  # pre-fill with None
 
@@ -872,6 +876,7 @@ def _get_avg_speed(avg_velocity_bins, distances):
 
 
 def _calc_pre_route_stats(df, params, consumption_parametrization_m):
+    """Compute pre-route SOC, driving time, and distance statistics for each BET before it enters the simulation area."""
     soc_initial = params["soc_initial"]
     pre_route_state = []  #[time_total_before_entry, initial_soc]
     # velocity_avg = params["velocity_avg"] / 3.6
@@ -1054,6 +1059,7 @@ def process_single_route(args):
         return (idx, route['route_segments'])
 
 def process_multiday_simulation(bet_agents_path, bet_agents_output_path, number_of_days):
+    """Duplicate a single-day BET agent parquet file across multiple days by shifting start times."""
     bet_list = pq.ParquetFile(bet_agents_path)
     # Append for more than one day
     for day in range(1, number_of_days):
@@ -1102,6 +1108,7 @@ def process_multiday_simulation(bet_agents_path, bet_agents_output_path, number_
 
 
 def _create_battery_profiles(params, battery_type, vehicle_voltage, battery_energy_netto, n_battery_packs):
+    """Load battery cell YAML and build a scaled BatteryCellClass for the given pack configuration."""
     # profile_name = f"{battery_type}_{vehicle_voltage}V_{battery_capacity}kWh"
     profile_path = os.path.join(params["battery_profiles_path"], battery_type + ".yaml")
     with open(profile_path, 'r') as battery_file:
@@ -1175,6 +1182,7 @@ def _create_battery_profiles(params, battery_type, vehicle_voltage, battery_ener
 
 
 def get_input_files(params, transformer, truck_profiles):
+    """Load truck profiles, traffic tours, charging infrastructure, and NUTS3 geodata required for BET initialisation."""
     print("Loading truck profiles...")
     try:
         if truck_profiles is not None and len(truck_profiles) > 0:

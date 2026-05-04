@@ -183,6 +183,7 @@ class VehicleLongitudinalModel:
 
 
 def vehicle_model_segment(vehicle, route_segments):
+    """Compute energy consumed over each route segment using a longitudinal vehicle dynamics model."""
     # segment: [cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, lon_in, lat_in, lon_out, lat_out, stations]
 
     for segment in route_segments:

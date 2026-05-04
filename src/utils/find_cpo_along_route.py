@@ -11,6 +11,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 
 def build_station_map_forth(stations, router, time_limit=180):
+    """Build a mapping of route edge IDs to reachable station IDs using reverse-flow SPT queries."""
     station_reachability_forth = {}
     for station in stations:
         res = router.spt(point=(station['lon'], station['lat']),
@@ -43,6 +44,7 @@ def build_station_map_forth(stations, router, time_limit=180):
     return station_reachability_forth
 
 def build_station_map_back(stations, router, time_limit=180):
+    """Build a mapping of route edge IDs to reachable station IDs using forward-flow SPT queries."""
     station_reachability_back = {}
     for station in stations:
         res = router.spt(point=(station['lon'], station['lat']),
@@ -76,6 +78,7 @@ def build_station_map_back(stations, router, time_limit=180):
 
 
 def station_candidates_along_route(route_edge_ids, station_reachability_forth, station_reachability_back, stations_np, router, calculate_detour_times=True):
+    """Return candidate stations reachable from any edge on the route using pre-built SPT reachability maps."""
     if stations_np is None or len(stations_np) == 0:
         return None
 
@@ -195,6 +198,7 @@ def station_candidates_along_route(route_edge_ids, station_reachability_forth, s
 
 
 def calculate_shortest_detour_time(router, stations_np_update, station_reachability_forth, station_reachability_back, found_stations_forth, found_stations_back, calculate_detour_times=True):
+    """Compute the shortest detour time to each candidate station using closest reachable route edges."""
     # create empty list and skip the detour time calculation
     # detour_times = [(0, 0.0)] * len(stations_np_update)
     # Calculate the shortest detour time for each candidate station based on the reachable edges in both directions
@@ -295,6 +299,7 @@ def calculate_shortest_detour_time(router, stations_np_update, station_reachabil
 
 
 def find_charging_stations_along_route(route_edge_ids, route_coordinates, stations_np, station_reachability_forth, station_reachability_back, route_geometry_3035=None, router=None, calculate_detour_times=True) -> np.ndarray:
+    """Return all charging stations reachable as a detour from the given route with their detour times."""
     if route_geometry_3035 is not None:
         # Use pre-transformed geometry if provided
         route_line_meters = route_geometry_3035

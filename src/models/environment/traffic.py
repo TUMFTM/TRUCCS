@@ -8,6 +8,7 @@ import numpy as np
 from utils import utils
 
 def traffic_model(vehicle, params, road_network):
+    """Apply ambient traffic adjustments to vehicle velocity and acceleration (stub)."""
     # TODO:
     # get traffic (and store it per edge in the space somehow?)
     # model adaptation of vehicle velocity, acceleration, ...
@@ -15,6 +16,7 @@ def traffic_model(vehicle, params, road_network):
 
 
 def _select_distribution_for_time(model, time_of_day_rounded):
+    """Return the delay-factor probability distribution matching the given rounded time of day."""
     # Fast path when the lookup dict is prepared by the model.
     lookup = getattr(model, "real_world_delay_lookup", None)
     if isinstance(lookup, dict) and lookup:
@@ -34,6 +36,7 @@ def _select_distribution_for_time(model, time_of_day_rounded):
 
 
 def _sample_delay_factor(distribution_entry):
+    """Sample a scalar delay factor from the given probability distribution entry."""
     if distribution_entry is None:
         return 1.0
 
@@ -73,6 +76,7 @@ def _sample_delay_factor(distribution_entry):
 
 
 def real_world_delay_model(model, vehicle):
+    """Return a real-world delay factor sampled from the time-of-day delay distribution."""
     # Get delay factor from a NumPy delay table where each row is:
     # [time, delay_factor_probability_distribution]
     time_of_day = vehicle.time_of_day

@@ -45,6 +45,7 @@ class GraphHopperRouter:
         origin: Tuple[float, float],
         destination: Tuple[float, float],
     ) -> Dict[str, Any]:
+        """Request a single route from origin to destination and return the parsed route result."""
         params = {
             "point": [
                 f"{origin[1]},{origin[0]}",
@@ -235,6 +236,7 @@ class GraphHopperRouter:
 
     ## Parse GraphHopper response
     def _parse_response(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        """Parse a raw GraphHopper JSON response into a structured route dictionary."""
         path = data["paths"][0]
 
         total_distance_m = path["distance"]
