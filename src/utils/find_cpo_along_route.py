@@ -93,20 +93,6 @@ def station_candidates_along_route(route_edge_ids, station_reachability_forth, s
         print(f"Warning: Invalid route_edge_ids: {type(route_edge_ids)}. Returning empty results.")
         return None
     
-    # for eid in route_edge_ids:
-    #     try:
-    #         # Convert to int for consistent comparison with station_reachability keys
-    #         eid_int = int(eid)
-    #         # Only consider stations that are reachable in both directions (forth and back) to ensure they are truly along the route
-    #         if eid_int in station_reachability_forth:
-    #             # This segment is within x mins to these stations
-    #             found_station_ids_forth.update(station_reachability_forth[eid_int])
-    #         if eid_int in station_reachability_back:
-    #             # This segment is within x mins from these stations
-    #             found_station_ids_back.update(station_reachability_back[eid_int])
-    #     except (ValueError, TypeError):
-    #         # Skip invalid edge IDs
-    #         continue
     get_forth = station_reachability_forth.get
     get_back = station_reachability_back.get
 
@@ -139,10 +125,6 @@ def station_candidates_along_route(route_edge_ids, station_reachability_forth, s
     found_stations_back = {
         s_id: edge_ids for s_id, edge_ids in found_stations_back.items() if s_id in found_station_ids
     }
-
-    # # Remove edge_ids from removed stations to ensure they are along the route
-    # found_edge_ids_forth = {eid for eid in found_edge_ids_forth if get_forth(eid) and get_forth(eid)['station_ids'] & found_station_ids}
-    # found_edge_ids_back = {eid for eid in found_edge_ids_back if get_back(eid) and get_back(eid)['station_ids'] & found_station_ids}
     
     if not found_station_ids:
         return None
@@ -185,22 +167,9 @@ def station_candidates_along_route(route_edge_ids, station_reachability_forth, s
 
     return np.array(output_array)
 
-    # # Return the station records as a DataFrame
-    # # if found_station_ids:
-    # #     return station_df[station_df['id'].isin(found_station_ids)].copy()
-    # # Adapt for numpy array input and return numpy array
-    # if found_station_ids:
-    #     mask = [station[0] in found_station_ids for station in stations_np]
-    #     filtered_stations = stations_np[mask]
-    #     return filtered_stations
-    # else:
-    #     return None
-
 
 def calculate_shortest_detour_time(router, stations_np_update, station_reachability_forth, station_reachability_back, found_stations_forth, found_stations_back, calculate_detour_times=True):
     """Compute the shortest detour time to each candidate station using closest reachable route edges."""
-    # create empty list and skip the detour time calculation
-    # detour_times = [(0, 0.0)] * len(stations_np_update)
     # Calculate the shortest detour time for each candidate station based on the reachable edges in both directions
     # Only take the lon and lat from found_edge_ids_forth and found_edge_ids_back to calculate detour time, as they represent the actual edges along the route that are reachable from the station
     
@@ -260,37 +229,6 @@ def calculate_shortest_detour_time(router, stations_np_update, station_reachabil
                     # print(f"Station {station_id}: Corresponding edge IDs forth: {found_edge_ids_forth}")
                     detour_time_forth = min(valid_times_forth) / 1000.0  # Convert ms to seconds
                     station_detour_time_forth = min(station_detour_time_forth, detour_time_forth)
-        '''
-        found_edge_ids_back = found_stations_back.get(station_key_back, set())
-        if found_edge_ids_back:
-            origins = [(station[1], station[2])] * len(found_edge_ids_back)  # station lon, lat
-            destinations = [
-                (station_reachability_back[eid]['edge_lon'], station_reachability_back[eid]['edge_lat'])
-                for eid in found_edge_ids_back
-            ]
-
-            route_infos = router.route_batch(
-                origins,
-                destinations,
-                progress_callback=None
-            )
-
-            if not route_infos:
-                route_infos = []
-
-            if route_infos:
-                valid_times_back = [
-                    route_info.get('total_time_ms', float('inf'))
-                    for route_info in route_infos
-                    if isinstance(route_info, dict) and 'error' not in route_info
-                ]
-                if valid_times_back:
-                    detour_time_back = min(valid_times_back) / 1000.0  # Convert ms to seconds
-                    station_detour_time_back = min(station_detour_time_back, detour_time_back)
-
-        # Sum the minimum detour times from both directions to get the total detour time for this station
-        station_detour_time = station_detour_time_forth + station_detour_time_back
-        '''
 
         station_detour_time = station_detour_time_forth * 2.0  # Approximate total detour time by doubling the forth detour time, since we only calculate the forth direction for performance reasons.
         detour_times.append((station_id, station_detour_time))
@@ -345,38 +283,6 @@ def find_charging_stations_along_route(route_edge_ids, route_coordinates, statio
 
     else:
         candidates = None
-
-    #     # project stations (x, y) onto route line to get distance along route
-    #     station_points = [Point(x, y) for x, y in zip(candidates[:,3], candidates[:,4])]
-
-
-
-    #     # If stations already contain pre-transformed geometry (geometry_3035), use it
-    #     if 'geometry_3035' in candidates.columns:
-    #         candidates = candidates.copy()
-    #         candidates['dist_along_route'] = candidates['geometry_3035'].apply(lambda p: route_line_meters.project(p))
-    #         df_final = candidates.sort_values(by='dist_along_route').reset_index(drop=True)
-    #     else:
-    #         # Create GeoDataFrame with station points and transform to EPSG:3035
-    #         gdf_candidates = gpd.GeoDataFrame(
-    #             candidates,
-    #             geometry=gpd.points_from_xy(candidates['lon'], candidates['lat']),
-    #             crs="EPSG:4326"
-    #         ).to_crs(epsg=3035)
-
-    #         # Calculate distance along route for each station
-    #         candidates['dist_along_route'] = gdf_candidates.geometry.apply(
-    #             lambda p: route_line_meters.project(p)
-    #         )
-
-    #         # Sort and finalize
-    #         df_final = candidates.sort_values(by='dist_along_route').reset_index(drop=True)
-    # else:
-    #     df_final = pd.DataFrame()
-    
-    # # Remove geometry column if exists
-    # if 'geometry_3035' in df_final.columns:
-    #     df_final = df_final.drop(columns=['geometry_3035'])
 
     return candidates
 

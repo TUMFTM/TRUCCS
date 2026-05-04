@@ -19,18 +19,6 @@ class BaseMovement(ABC):
         """Update the agent's state according to this movement strategy"""
         pass
     
-    # @staticmethod
-    # def get_avg_acc_for_speed(acc_profile, velocity, sign):
-    #     """Return avg_acc_pos or avg_acc_neg depending on sign for given velocity.
-    #     If velocity is beyond bins, return the closest bin value.
-    #     """
-    #     if acc_profile is None:
-    #         return 0.0
-    #     for low, high, acc_pos, acc_neg in acc_profile:
-    #         if low <= velocity < high:
-    #             return acc_pos if sign > 0 else acc_neg
-    #     low, high, acc_pos, acc_neg = acc_profile[-1]
-    #     return acc_pos if sign > 0 else acc_neg
 
     def update_bet_state(self) -> None:
         """Update the agent's activity and goal state upon arrival at the planned stop."""

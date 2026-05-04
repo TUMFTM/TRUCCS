@@ -1,16 +1,11 @@
 from abc import ABC, abstractmethod
-import math
 import numpy as np
-from utils import utils
-from utils.enums import ChargerType, StopType
+from utils.enums import ChargerType
 
 
 class BatteryModelBase(ABC):
     def __init__(self, agent):
         self.agent = agent  # the agent whose state we will update
-        # self.battery_capacity = agent.battery_properties[0]  # in kWh
-        # self.charging_curve_ccs = agent.charging_curve_ccs
-        # self.charging_curve_mcs = agent.charging_curve_mcs
 
     @abstractmethod
     def battery_charging(self) -> None:

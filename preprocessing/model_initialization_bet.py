@@ -2,17 +2,14 @@ import sys
 import os
 import numpy as np
 import math
-import ast
 import json
 import yaml
 import pandas as pd
 import geopandas as gpd
 import pyarrow.parquet as pq
 import pyarrow as pa
-from shapely.geometry import LineString, Point, Polygon, MultiPolygon, MultiPoint
-from shapely.ops import split, linemerge, transform, substring
+from shapely.geometry import LineString
 from pyproj import Transformer
-from scipy.stats import norm, skewnorm, truncnorm
 from datetime import datetime, timedelta
 import time
 
@@ -39,7 +36,7 @@ def tick(msg=None):
 import argparse
 from tqdm import tqdm
 import gc
-from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor
 import pyarrow as pa
 import pyarrow.parquet as pq
 import matplotlib
@@ -52,9 +49,6 @@ from src.utils import utils
 from src.utils.graphhopper_routing import GraphHopperRouter
 from src.utils.process_routes_graphhopper import routing_with_graphhopper_batch, process_route_with_graphhopper, map_stations_to_segments
 from src.utils.find_cpo_along_route import find_charging_stations_along_route, build_station_map_forth, build_station_map_back
-from src.utils.road_grid import build_nuts3_road_grids, assign_random_coordinate
-from src.utils.enums import ChargerType, StopType
-from src.utils.enums import BETActivity, BETArrival, BETActivityGoal, BETDestination, BETReservationStrategy, BETReservationChargerTypeFlexibility, BETIntelligence, ChargingContract, CPOBookingIntelligence, CPOEnergyManagementIntelligence, CPOIntelligence
 
 
 """BET"""
@@ -669,12 +663,6 @@ def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload
 def _generate_payload_distribution(df_valid_sampled, df_payload_distribution, params):
     """Sample payload values for each agent from a distance-binned bimodal distribution."""
     ## Calculate payload, based on bimodal distribution (empty tours and full tours)
-    # Maximum payload of the truck
-    # max_payload = truck_params['vehicle_mass_max'] - (truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty'])
-    # min_payload = params["min_payload"]
-
-    # Maximum payload of the truck
-    # payload_max = df_valid_sampled.payload_max
 
     # Parse low and high
     df_payload_distribution["low"] = df_payload_distribution["Streckenlaenge"].str.extract(r"(\d+)").astype(float) * 1000
@@ -737,113 +725,6 @@ def _generate_payload_distribution(df_valid_sampled, df_payload_distribution, pa
     # df_valid_sampled["payload"] = df_valid_sampled["payload"].clip(upper=df_valid_sampled["payload_max"])  # Ensure payload does not exceed max
 
     return df_valid_sampled
-
-#     samples_grouped = (
-#         df[["origin", "destination", "num_tours_loaded", "num_tours_total"]]
-#         .drop_duplicates()
-#         .assign(
-#             p=lambda x: x["num_tours_loaded"] / x["num_tours_total"],
-#             is_loaded_tour=lambda x: np.random.rand(len(x)) < x["p"]
-#         )
-#         .drop(columns="p")
-# )
-#     df_valid_sampled = df_valid_sampled.groupby(['origin_region', 'destination_region']).
-
-    '''
-    payloads = []
-
-    for row in df_valid_sampled.itertuples(index=False):
-
-        # Skip if no tours left
-        if row.num_tours_total <= 0:
-            payloads.append(0.0)
-            continue
-        
-        # Probability of loaded tour
-        p_loaded = row.num_tours_loaded / row.num_tours_total
-
-        is_loaded = np.random.rand() < p_loaded
-
-        # Same origin-destination mask
-        od_mask = (
-            (df_valid_sampled.origin_region == row.origin_region) &
-            (df_valid_sampled.destination_region == row.destination_region)
-        )
-
-        # Reduce counts (without replacement)
-        df_valid_sampled.loc[od_mask, 'num_tours_total'] -= 1
-        if is_loaded:
-            df_valid_sampled.loc[od_mask, 'num_tours_loaded'] -= 1
-
-            payload = np.random.normal(
-                row.payload_mean,
-                row.st_deviation
-            )
-            # Truncate payload to max_payload or min_payload
-            payload = min(max(payload, 0.0), payload_max)
-
-        else:
-            df_valid_sampled.loc[od_mask, 'num_tours_unloaded'] -= 1
-            payload = 0.0
-
-        payloads.append(payload)
-
-    # Final output
-    payloads = np.array(payloads)
-
-    return payloads
-    '''
-
-    
-    # # print(df_valid_sampled["distance_container"].value_counts())
-
-    # # Merge df_valid_sampled with container info
-    # df_valid_sampled = df_valid_sampled.merge(df_payload_distribution[["distance_id", "probability_loaded_tour", "payload_mean", "st_deviation"]],
-    #                                         left_on="distance_container",
-    #                                         right_on="distance_id",
-    #                                         how="left"
-    #                                         )
-
-    # # Function for truncated normal distribution
-    # def truncated_normal(mean, std, lower, upper, size):
-    #     a, b = (lower - mean) / std, (upper - mean) / std
-    #     return truncnorm.rvs(a, b, loc=mean, scale=std, size=size)
-
-
-    # # Decide which rows get payload > 0 depending on distance container
-    # active_mask = np.random.rand(len(df_valid_sampled)) < df_valid_sampled["probability_loaded_tour"].to_numpy()  # True if payload is non-zero
-
-    # # Vectorized truncated normal sampling only for active rows/trucks
-    # payload_array = np.zeros(len(df_valid_sampled))
-    # payload_array[active_mask] = truncated_normal(
-    #     mean=df_valid_sampled["payload_mean"].to_numpy()[active_mask],
-    #     std=df_valid_sampled["st_deviation"].to_numpy()[active_mask],
-    #     lower=min_payload,
-    #     upper=max_payload,
-    #     size=active_mask.sum()
-    # )
-
-    # # n_containers = 15
-    # # fig, axes = plt.subplots(3, 5, figsize=(20, 12), sharey=True)
-    # # axes = axes.flatten()
-
-    # # for i in range(1, n_containers + 1):
-    # #     ax = axes[i - 1]
-        
-    # #     # Select only the masses for this container
-    # #     masses = payload_array[df_valid_sampled["distance_container"] == i]
-        
-    # #     # Plot histogram
-    # #     ax.hist(masses, bins=20, color='skyblue', edgecolor='black')
-    # #     ax.set_title(f"Container {i}")
-    # #     ax.set_xlabel("Mass")
-    # #     ax.set_ylabel("Frequency")
-    # #     ax.grid(True, linestyle='--', alpha=0.5)
-
-    # # plt.tight_layout()
-    # # plt.show()
-
-    # return payload_array
 
 
 # Get avg_speed for a given distance
