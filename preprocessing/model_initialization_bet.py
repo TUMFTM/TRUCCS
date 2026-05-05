@@ -760,14 +760,6 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
     """Compute pre-route SOC, driving time, and distance statistics for each BET before it enters the simulation area."""
     soc_initial = params["soc_initial"]
     pre_route_state = []  #[time_total_before_entry, initial_soc]
-    # velocity_avg = params["velocity_avg"] / 3.6
-    # consumption_parametrization_m = truck_params['consumption_parametrization'] / 1000  # kWh/m
-    # battery_capacity = truck_params["battery_capacity"]
-    # battery_capacity = df["battery_capacity"]
-    # # Assume 9h allowed driving per day and 4.5h driving at once with a necessary break of 45min 
-    # max_dist_per_day = velocity_avg * params['driving_time_max_day'] * 60 * 60
-    # dist_drivable_without_break = velocity_avg * params['driving_time_max_without_break'] * 60 * 60
-    # dist_drivable_without_charging = ((1.0 - params["soc_min_preprocess"]) * battery_capacity) / consumption_parametrization_m
     pausing_time_full = params['pausing_time_full'] * 60 * 60
     soc_goal_charging_preprocess = params['soc_goal_charging_preprocess']
     soc_min_preprocess = params["soc_min_preprocess"]
@@ -776,10 +768,8 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
     
     for idx_row, dist in df['distance_before_area_entry'].items():
         velocity_avg = df.iloc[idx_row]['avg_velocity']
-        # Assume 9h allowed driving per day and 4.5h driving at once with a necessary break of 45min 
         dist_drivable_without_break_day = velocity_avg * params['driving_time_max_day'] * 60 * 60
         dist_drivable_without_break = velocity_avg * params['driving_time_max_without_break'] * 60 * 60
-        # consumption_parametrization_m = truck_params['consumption_parametrization'] / 1000  # kWh/m
         consumption_parametrization = consumption_parametrization_m[idx_row]
         dist_drivable_without_charging_initial = ((soc_initial - soc_min_preprocess) * df["battery_energy_netto"][idx_row]) / consumption_parametrization
         dist_drivable_without_charging_onroute = ((soc_goal_charging_preprocess - soc_min_preprocess) * df["battery_energy_netto"][idx_row]) / consumption_parametrization
@@ -807,7 +797,6 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
                     time_driving_before_entry = (dist - dist_drivable_without_break) / velocity_avg
                     # Driving time of the full day
                     time_driving_total_before_entry = dist / velocity_avg
-                    # print(f"Driving time total before entry: {time_driving_total_before_entry/3600}, driving time before entry: {time_driving_before_entry/3600}.")
                     time_total_before_entry = time_driving_total_before_entry + pausing_time_full
                     # Assume always fully recharged within every break
                     local_soc_initial = soc_goal_charging_preprocess - ((dist - dist_drivable_without_break) * consumption_parametrization / df["battery_energy_netto"][idx_row])
@@ -824,7 +813,6 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
                     time_driving_before_entry = dist / velocity_avg
                     time_driving_total_before_entry = time_driving_before_entry
                     time_total_before_entry = time_driving_before_entry
-                    # print(f"Driving time total before entry: {time_driving_total_before_entry/3600}, driving time before entry: {time_driving_before_entry/3600}.")
                     local_soc_initial = soc_initial - (dist * consumption_parametrization / df["battery_energy_netto"][idx_row])
                 
                 else:
@@ -835,11 +823,10 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
                     if dist_drivable_without_break >= dist_drivable_without_charging_onroute:
                         # Charging is the limiting factor on-route
                         dist_limiting = dist_drivable_without_charging_onroute
-                        # print(dist_drivable_without_break, dist_drivable_without_charging_onroute, consumption_parametrization, velocity_avg)
                     else:
                         # Pausing is the limiting factor on-route
                         dist_limiting = dist_drivable_without_break
-                    # print(dist_remaining, dist_limiting)
+                        
                     while True:
                         if dist_remaining > dist_limiting: # and time_driving_total_before_entry <= dist_drivable_without_break_day: dist is already smaller than dist_drivable_without_break_day
                             dist_remaining -= dist_limiting
