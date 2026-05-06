@@ -1,0 +1,203 @@
+import sys
+import os
+import argparse
+import subprocess
+from pathlib import Path
+import yaml
+import pandas as pd
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from tqdm import tqdm
+
+
+def read_param_file(path: Path) -> pd.DataFrame:
+    if path.suffix in (".yml", ".yaml"):
+        with path.open("r") as f:
+            data = yaml.safe_load(f)
+        if isinstance(data, list):
+            return pd.DataFrame(data)
+        if isinstance(data, dict):
+            try:
+                return pd.DataFrame(data)
+            except Exception:
+                return pd.DataFrame([data])
+    else:
+        return pd.read_csv(path)
+
+
+def prepare_outdir(root: Path, run_name: str) -> Path:
+    out = root / str(run_name)
+    out.mkdir(parents=True, exist_ok=True)
+    return out
+
+
+def write_run_config(base_config_path: Path, outdir: Path, params: dict, overrides: dict = None) -> Path:
+    with open(base_config_path, "r") as f:
+        cfg = yaml.safe_load(f)
+
+    clean_params = {}
+    for key, val in params.items():
+        if val is None:
+            continue
+        if isinstance(val, float) and pd.isna(val):
+            continue
+        if isinstance(val, str):
+            try:
+                parsed = yaml.safe_load(val)
+            except Exception:
+                parsed = val
+        else:
+            parsed = val
+        clean_params[key] = parsed
+    deep_update(cfg, clean_params)
+    cfg["truck_profiles_path"] = str(outdir)
+
+    if overrides:
+        for key, val in overrides.items():
+            cfg[key] = str(val)
+
+    log_keys = ["bet_state_log", "cpo_state_log", "bet_property_log", "cpo_property_log", "model_log"]
+    for k in log_keys:
+        if k in cfg:
+            try:
+                orig = Path(cfg[k])
+                cfg[k] = str(outdir / orig.name)
+            except Exception:
+                cfg[k] = str(outdir / f"{k}.parquet")
+
+    cfg_path = outdir / "config_run.yaml"
+    with open(cfg_path, "w") as f:
+        yaml.safe_dump(cfg, f, sort_keys=False)
+    return cfg_path
+
+
+def write_vehicle_config(base_config_path: Path, outdir: Path, params: dict, vehicle_profiles: set) -> Path:
+    with open(base_config_path, "r") as f:
+        cfg = yaml.safe_load(f)
+
+    vehicles_params = params.get("vehicles", {})
+
+    for profile in vehicle_profiles:
+        cfg_vehicle_path = os.path.join(cfg.get("truck_profiles_path", {}), profile + ".yaml")
+        with open(cfg_vehicle_path, "r") as f:
+            cfg_vehicle = yaml.safe_load(f)
+
+        if profile in vehicles_params:
+            updates = vehicles_params[profile]
+            clean_updates = {
+                k: v for k, v in updates.items()
+                if v is not None and not (isinstance(v, float) and pd.isna(v))
+            }
+            deep_update(cfg_vehicle, clean_updates)
+        cfg_path = outdir / f"{profile}.yaml"
+        with open(cfg_path, "w") as f:
+            yaml.safe_dump(cfg_vehicle, f, sort_keys=False)
+    return
+
+
+def deep_update(base: dict, updates: dict):
+    for key, val in updates.items():
+        if isinstance(val, dict) and isinstance(base.get(key), dict):
+            deep_update(base[key], val)
+        else:
+            base[key] = val
+
+
+def run_one(python_exe: str, main_script: Path, cfg_path: Path, outdir: Path, timeout: int = None):
+    log_path = outdir / "run.log"
+    try:
+        with open(log_path, "wb") as lf:
+            repo_root = main_script.parent.parent
+            subprocess.run(
+                [python_exe, str(main_script), "--config", str(cfg_path)],
+                cwd=str(repo_root),
+                stdout=lf,
+                stderr=subprocess.STDOUT,
+                check=True,
+                timeout=timeout,
+            )
+        return (cfg_path, 0)
+    except subprocess.CalledProcessError as e:
+        return (cfg_path, e.returncode)
+    except subprocess.TimeoutExpired:
+        return (cfg_path, -2)
+    except Exception:
+        return (cfg_path, -3)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base-config", required=True, help="Base YAML config path")
+    parser.add_argument("--param-file", required=True, help="CSV or YAML with parameter sets")
+    parser.add_argument("--output-root", default="./output", help="Root output folder for runs")
+    parser.add_argument("--python", default=sys.executable, help="Python executable")
+    parser.add_argument("--main-script", default=str(Path(__file__).parents[1] / "src" / "main.py"), help="Path to main.py")
+    parser.add_argument("--workers", type=int, default=2, help="Parallel workers (default 2)")
+    parser.add_argument("--timeout", type=int, default=None, help="Optional timeout per run (seconds)")
+    parser.add_argument("--input-dir", required=True, help="Local directory containing input files (cpo_list, bet_list, etc.)")
+    args = parser.parse_args()
+
+    base_config = Path(args.base_config)
+    param_file = Path(args.param_file)
+    main_script = Path(args.main_script)
+    output_root = Path(args.output_root)
+    input_dir = Path(args.input_dir)
+
+    if not input_dir.is_dir():
+        sys.exit(f"--input-dir '{input_dir}' does not exist or is not a directory.")
+
+    df = read_param_file(param_file)
+    if df.shape[1] == 0:
+        sys.exit("Parameter file must contain at least one column with parameter names and values.")
+    print(f"Varying parameters: {list(df.columns)}")
+
+    with open(base_config, "r") as f:
+        base_cfg_data = yaml.safe_load(f)
+
+    input_keys = ["cpo_list", "bet_list"]
+    if base_cfg_data.get("simulate_number_of_days", 1) > 1:
+        input_keys.append("bet_list_next_day")
+
+    local_inputs = {}
+    for key in input_keys:
+        filename = base_cfg_data.get(key)
+        if not filename:
+            sys.exit(f"Base config must specify '{key}'.")
+        local_path = input_dir / Path(filename).name
+        if not local_path.exists():
+            sys.exit(f"Input file not found: {local_path}")
+        local_inputs[key] = local_path
+        print(f"Using local input '{key}': {local_path}")
+
+    futures_map = {}
+    with ProcessPoolExecutor(max_workers=args.workers) as ex:
+        bet_list = pd.read_parquet(local_inputs["bet_list"]) if "bet_list" in local_inputs else None
+        bet_list_multiday = pd.read_parquet(local_inputs["bet_list_next_day"]) if "bet_list_next_day" in local_inputs else None
+        vehicle_profiles = bet_list["vehicle_profile"].unique() if bet_list is not None else []
+        vehicle_profiles_multiday = bet_list_multiday["vehicle_profile"].unique() if bet_list_multiday is not None else []
+        vehicle_profiles = set(vehicle_profiles) | set(vehicle_profiles_multiday)
+        del bet_list, bet_list_multiday
+
+        for idx, row in df.iterrows():
+            run_name = str(idx)
+            outdir = prepare_outdir(output_root, run_name)
+            cfg_path = write_run_config(base_config, outdir, row, overrides=local_inputs)
+            write_vehicle_config(base_config, outdir, row, vehicle_profiles)
+            fut = ex.submit(run_one, args.python, main_script, cfg_path, outdir, args.timeout)
+            futures_map[fut] = run_name
+
+        total = len(futures_map)
+        for fut in tqdm(as_completed(futures_map), total=total, desc="Simulations"):
+            cfg_path, rc = fut.result()
+            run_name = futures_map[fut]
+            if rc == 0:
+                print(f"[{run_name}] finished successfully -> {cfg_path.parent}")
+            elif rc == -2:
+                print(f"[{run_name}] timed out -> {cfg_path.parent}")
+            elif rc == -3:
+                print(f"[{run_name}] unexpected error -> {cfg_path.parent}")
+            else:
+                print(f"[{run_name}] failed (rc={rc}) -> {cfg_path.parent}")
+
+
+if __name__ == "__main__":
+    main()
