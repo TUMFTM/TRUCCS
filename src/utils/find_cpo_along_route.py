@@ -186,7 +186,7 @@ def calculate_shortest_detour(router, stations_np_update, station_reachability_f
     
     for station in stations_np_update:
         station_id = station[0]
-        station_detour_time_forth = 0.0
+        station_detour_time_forth = float('inf')
         station_detour_time_back = 0.0
         station_detour_distance_forth = 0.0
         origin_lon = float('inf')
@@ -241,13 +241,19 @@ def calculate_shortest_detour(router, stations_np_update, station_reachability_f
                     detour_time_forth = best_route_info_forth.get('total_time_ms', 0.0) / 1000.0  # Convert ms to seconds
                     detour_distance_forth = best_route_info_forth.get('total_distance_m', 0.0)
                     if detour_time_forth < station_detour_time_forth:
+                        # print(f"Station {station_id}: New best detour time forth: {detour_time_forth:.2f} seconds (previous: {station_detour_time_forth:.2f} seconds).")
                         station_detour_time_forth = detour_time_forth
                         station_detour_distance_forth = detour_distance_forth
                         origin_lat = best_route_info_forth.get('origin_lat', float('inf'))
                         origin_lon = best_route_info_forth.get('origin_lon', float('inf'))
-
-        station_detour_time = station_detour_time_forth                 # Only consider the detour time in the forth direction, as the back direction is usually similar and calculating both directions for all stations can be computationally expensive. This is an approximation to reduce the number of route calculations while still providing a reasonable estimate of the detour time.
-        station_detour_distance = station_detour_distance_forth         # Only consider the detour distance in the forth direction for the same reason as above.
+        print(f"Station {station_id}: Detour time forth: {station_detour_time_forth:.2f} seconds, Detour distance forth: {station_detour_distance_forth:.2f} meters.")
+        if station_detour_time_forth == float('inf'):
+            # Avoid infinity values for detour time and set it to 0.0 in that case
+            station_detour_time_forth = 0.0
+            station_detour_distance_forth = 0.0
+        else:
+            station_detour_time = station_detour_time_forth                 # Only consider the detour time in the forth direction, as the back direction is usually similar and calculating both directions for all stations can be computationally expensive. This is an approximation to reduce the number of route calculations while still providing a reasonable estimate of the detour time.
+            station_detour_distance = station_detour_distance_forth         # Only consider the detour distance in the forth direction for the same reason as above.
         detour_times.append((station_id, station_detour_time))
         detour_distance.append((station_id, station_detour_distance))
         station_origins_lon.append((station_id, origin_lon))

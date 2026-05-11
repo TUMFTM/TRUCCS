@@ -499,6 +499,7 @@ def create_state_log_reporters():
         'route_state': lambda agent: serialize_array(agent.route_state),
         'traveled_distance': 'traveled_distance',
         'distance_to_destination': 'distance_to_destination',
+        'time_driving_station': 'time_driving_station',
         'total_day_driving_time': 'total_day_driving_time',
         'time_driving': 'time_driving',
         'time_to_goal': 'time_to_goal',

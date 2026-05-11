@@ -7,7 +7,6 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from utils.enums import ChargerType, StopType
 from utils.enums import BETActivity, BETActivityGoal
-from environment.traffic import real_world_delay_model
 
 
 class BaseMovement(ABC):
