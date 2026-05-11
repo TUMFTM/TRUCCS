@@ -321,8 +321,9 @@ class BETMovementBasicModel(BaseMovement):
             self.agent.velocity = (seg[5] - seg[4]) / (seg[3] - seg[2]) if (seg[3] - seg[2]) > 0 else 0.0
 
             if self.agent.model.real_world_delay:
-                delay_factor = self.agent.model.real_world_delay_model(self.agent.model, self.agent)
-                self.agent.velocity *= delay_factor
+                self.agent.delay_factor = self.agent.model.delay_model(self.agent.model, self.agent)
+                if self.agent.delay_factor is not None:
+                    self.agent.velocity *= self.agent.delay_factor
 
             # Check if planned charging station is on this segment 
             if self.agent.planned_charging_stop[1] in [cpo_info[0] for cpo_info in seg[8]]:

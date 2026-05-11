@@ -134,7 +134,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
     routing_profile = params.get('routing_profile', 'car')
     max_detour_time = params.get("cpo_max_detour_time", 180)  # seconds
     enable_elevation_data = params.get('enable_elevation_data', False)
-    calculate_detour_times = params.get('calculate_detour_times', True)
+    calculate_detour = params.get('calculate_detour', True)
     
     # Initialize GraphHopper router once
     graphhopper_router = GraphHopperRouter(
@@ -254,7 +254,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
                     station_reachability_forth,
                     station_reachability_back,
                     graphhopper_router,
-                    calculate_detour_times
+                    calculate_detour
                 )
                 for idx in range(len(routes_list_chunk_valid))
             ]
@@ -460,12 +460,12 @@ def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload
         n_bet = total_trips_per_day
     print("Amount of BET (n_bet) is set to: ", n_bet)
 
-    # Randomly sample n_bet tours according to their weights, aka number of tours per day
-    expanded_idx = np.repeat(df_transport_population_day.index.values, df_transport_population_day['num_tours_total'].astype(int).values)
-    if n_bet == None or len(expanded_idx) < n_bet:
-        n_bet = len(expanded_idx)
-        print("Requested amount of BET (n_bet) is too large for the number of BET in the specified area. Reducing it to maximum BETs in the area: ", total_trips_per_day)
-    sampled_indices = np.random.choice(expanded_idx, size=n_bet, replace=False)
+    # Randomly sample n_bet tours according to their weights (fractional tours per day).
+    # Weighted sampling with replace=True preserves low-frequency OD pairs that were
+    # silently dropped by the old integer-expansion + replace=False approach.
+    weights = df_transport_population_day['num_tours_total'].values
+    probs = weights / weights.sum()
+    sampled_indices = np.random.choice(df_transport_population_day.index, size=n_bet, replace=True, p=probs)
     df_valid_sampled = df_transport_population_day.loc[sampled_indices].reset_index(drop=True)
 
     # Randomly assign vehicle profiles to tours
@@ -701,14 +701,14 @@ def _generate_payload_distribution(df_valid_sampled, df_payload_distribution, pa
 
     # group by origin-destination pair and apply the loaded or unoaded tour sampling based on the probability of a loaded tour based on origin-destination pair and distance container
     def assign_loaded(group):
-        """Randomly assign loaded/unloaded flags within an O-D group based on the group's loaded-tour count."""
-        n_loaded = int(group["num_tours_loaded"].iloc[0])
+        """Randomly assign loaded/unloaded flags within an O-D group based on the group's loaded-tour fraction."""
         n = len(group)
-        n_loaded = min(n_loaded, n)
-        # create exactly n_loaded True values
+        # num_tours_total was divided by working_days but num_tours_loaded is still
+        # the annual count — recover the annual denominator before computing the fraction.
+        annual_total = group["num_tours_total"].iloc[0] * params["working_days"]
+        loaded_fraction = group["num_tours_loaded"].iloc[0] / max(annual_total, 1)
+        n_loaded = min(round(loaded_fraction * n), n)
         loaded_flags = np.array([True] * n_loaded + [False] * (n - n_loaded))
-
-        # randomize assignment across rows
         np.random.shuffle(loaded_flags)
         group = group.copy()
         group["is_loaded"] = loaded_flags
@@ -720,9 +720,9 @@ def _generate_payload_distribution(df_valid_sampled, df_payload_distribution, pa
     # probability_loaded = np.where(df_valid_sampled["num_tours_total"] > 0, df_valid_sampled["num_tours_loaded"] / df_valid_sampled["num_tours_total"], 0.0)
     # df_valid_sampled["is_loaded"] = np.random.rand(len(df_valid_sampled)) < probability_loaded
     
-    df_valid_sampled["payload"] = df_valid_sampled.apply(lambda row: np.random.normal(row["payload_mean"], row["st_deviation"]) if row["is_loaded"] else 0.0, axis=1)
-    df_valid_sampled["payload"] = df_valid_sampled["payload"].clip(lower=0.0, upper=df_valid_sampled["payload_max"])  # Ensure no negative payloads and not exceeding max
-    # df_valid_sampled["payload"] = df_valid_sampled["payload"].clip(upper=df_valid_sampled["payload_max"])  # Ensure payload does not exceed max
+    raw_payload = np.random.normal(df_valid_sampled["payload_mean"].values, df_valid_sampled["st_deviation"].values)
+    df_valid_sampled["payload"] = np.where(df_valid_sampled["is_loaded"].values, raw_payload, 0.0)
+    df_valid_sampled["payload"] = df_valid_sampled["payload"].clip(lower=0.0, upper=df_valid_sampled["payload_max"])
 
     return df_valid_sampled
 
@@ -855,7 +855,7 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
 
 def process_single_route(args):
     """Process a single route with charging station mapping"""
-    transformer, transformer_reverse, idx, route, stations_np, enable_elevation_data, station_reachability_forth, station_reachability_back, router, calculate_detour_times = args
+    transformer, transformer_reverse, idx, route, stations_np, enable_elevation_data, station_reachability_forth, station_reachability_back, router, calculate_detour = args
 
     try:
         # route may be a pandas Series or a dict depending on how it's passed; handle both
@@ -895,7 +895,7 @@ def process_single_route(args):
             station_reachability_back=station_reachability_back,
             route_geometry_3035=route_geometry_3035,
             router=router,
-            calculate_detour_times=calculate_detour_times
+            calculate_detour=calculate_detour
         )
         # print(tick(f"Finished charging station search {idx}"))
         # print(tick(f"Start charging station mapping initialization {idx}"))

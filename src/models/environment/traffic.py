@@ -1,8 +1,10 @@
+import ast
 import math
 # import yaml
 # import json
 import numpy as np
-# import pandas as pd
+import pandas as pd
+from scipy.stats import gaussian_kde
 
 
 from utils import utils
@@ -14,7 +16,7 @@ def traffic_model(vehicle, params, road_network):
     # model adaptation of vehicle velocity, acceleration, ...
     pass
 
-
+'''
 def _select_distribution_for_time(model, time_of_day_rounded):
     """Return the delay-factor probability distribution matching the given rounded time of day."""
     # Fast path when the lookup dict is prepared by the model.
@@ -73,18 +75,47 @@ def _sample_delay_factor(distribution_entry):
         return 1.0
     probabilities = probabilities / total_probability
     return float(np.random.choice(factors, p=probabilities))
+'''
 
 
-def real_world_delay_model(model, vehicle):
-    """Return a real-world delay factor sampled from the time-of-day delay distribution."""
-    # Get delay factor from a NumPy delay table where each row is:
-    # [time, delay_factor_probability_distribution]
-    time_of_day = vehicle.time_of_day
-    model_step_size = model.time_step
-    #getattr(model, "time_step", getattr(model, "stepsize", 1))
-    time_of_day_rounded = int(utils.round_time_to_step(time_of_day, model_step_size))
+class DelayModel:
+    """Class to encapsulate delay modeling logic and data."""
+    def __init__(self, model_config):
+        self.model_config = model_config
+        self.real_world_delay_data_path = getattr(model_config, "real_world_delay_data_path", None)
+        self.distance_intervals = None   # shape (n, 2): [[min, max], ...]
+        self.delay_distributions = None  # list of gaussian_kde, one per interval
+        if self.real_world_delay_data_path:
+            self._load_delay_distributions()
 
-    delay_distribution = _select_distribution_for_time(model, time_of_day_rounded)
-    delay_factor = _sample_delay_factor(delay_distribution)
+    def _load_delay_distributions(self):
+        """Read traffic_delay_factors.csv and build a KDE per distance interval."""
+        df = pd.read_csv(self.real_world_delay_data_path)
+        df['delay_factors'] = df['delay_factors'].apply(ast.literal_eval)
+        self.distance_intervals = df[['distance_interval_min', 'distance_interval_max']].to_numpy(dtype=float)
+        self.delay_distributions = [gaussian_kde(np.array(factors, dtype=float)) for factors in df['delay_factors']]
 
-    return delay_factor
+
+    def real_world_delay_model(model, vehicle):
+        """Return a delay factor sampled from the real-world delay distribution."""
+        # Delay factor is assigned once per tour leg and reused for all steps within it.
+        if vehicle.delay_factor is not None:
+            return vehicle.delay_factor
+
+        if vehicle.distance_to_destination == -1:
+            return None
+        if model.distance_intervals is None:
+            return None
+
+        # Find which distance interval the tour length falls into.
+        mask = (
+            (model.distance_intervals[:, 0] <= vehicle.distance_to_destination) &
+            (model.distance_intervals[:, 1] >  vehicle.distance_to_destination)
+        )
+        indices = np.where(mask)[0]
+        if len(indices) == 0:
+            return None
+
+        # Sample one value from the KDE fitted to that interval's observed delay factors.
+        kde = model.delay_distributions[indices[0]]
+        return float(kde.resample(1)[0, 0])

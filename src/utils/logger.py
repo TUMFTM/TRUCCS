@@ -513,6 +513,7 @@ def create_state_log_reporters():
         'charging_stats': lambda agent: serialize_array(agent.charging_stats),
         'planned_charging_stop': lambda agent: "" if agent.planned_charging_stop is None else serialize_array(agent.planned_charging_stop),
         'pausing_goal': 'pausing_goal',
+        'delay_factor': 'delay_factor',
     }
         
     cpo_state_reporter = {
