@@ -181,10 +181,9 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
     queue_spots = None #deque()
     arrived_list = None #deque()
     
-    parking_spots = []
-    for i in range(n_parking_spots):
-        parking_spots.append([i, 0, -1, 0.0])
-    # parking_spots = np.array([[i, 0, -1, 0.0] for i in range(n_parking_spots)])
+    # parking_spots = []
+    # for i in range(n_parking_spots):
+    #     parking_spots.append([i, 0, -1, 0.0])
 
 
     df_cpo_agents = pd.DataFrame({
@@ -220,7 +219,7 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
         # "charge_points_overnight": charge_points_overnight,             # (ID, Overnight(2), max power [kWh], current max power [kWh], avg power used in timestep [kWh], availability (free(0), occupied(1), booked(2)), bet_unique_id (BET which is at that CP or has booked it, -1 if no bet), time of current charge activity)
         # "queue_spots_mcs": [queue_spots] * len(cpo_node_ids),         # (ID, bet_uid (BET which is at that queue spot), time of current queueing activity)
         # "queue_spots_ccs": [queue_spots] * len(cpo_node_ids),
-        "parking_spots": [parking_spots] * len(cpo_node_ids),           # (ID, availability (free(0), taken(1), booked(2)), bet_id (BET which is at that parking spot or booked it), time of current parking activity)
+        # "parking_spots": [parking_spots] * len(cpo_node_ids),           # (ID, availability (free(0), taken(1), booked(2)), bet_id (BET which is at that parking spot or booked it), time of current parking activity)
         # "arrived_list": [arrived_list] * len(cpo_node_ids),           # (bet_uid (BET which is at that queue spot))
         "total_energy_charged": [0.0] * len(cpo_node_ids),
         # "charging_price": [[params['charging_price_ccs'], params['charging_price_mcs'], params['charging_price_lpc']]] * len(cpo_node_ids),
