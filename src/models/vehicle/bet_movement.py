@@ -82,6 +82,9 @@ class BETMovementAccelerationModel(BaseMovement):
             seg_vel = (seg[5] - seg[4]) / (seg[3] - seg[2]) if (seg[3] - seg[2]) > 0 else 0.0
             elevation_grade = np.arctan((seg[7] - seg[6]) / (seg[5] - seg[4])) if (seg[5] - seg[4]) > 0 else 0.0
 
+            if self.agent.model.real_world_delay and self.agent.delay_factor is not None:
+                seg_vel *= self.agent.delay_factor
+
             # Check if planned charging station is on this segment 
             if self.agent.planned_charging_stop[1] in [cpo_info[0] for cpo_info in seg[8]]:
                 cpo_segment_proportion = next(
@@ -206,6 +209,9 @@ class BETMovementSimpleModel(BaseMovement):
             elevation_grade = np.arctan((seg[7] - seg[6]) / (seg[5] - seg[4])) if (seg[5] - seg[4]) > 0 else 0.0
             # print(f"Segment {seg_idx}: Elevation grade: {elevation_grade*100:.4f} %, Velocity: {self.agent.velocity:.2f} m/s")
 
+            if self.agent.model.real_world_delay and self.agent.delay_factor is not None:
+                self.agent.velocity *= self.agent.delay_factor
+
             # Check if planned charging station is on this segment 
             if self.agent.planned_charging_stop[1] in [cpo_info[0] for cpo_info in seg[8]]:
                 cpo_segment_proportion = next(
@@ -319,10 +325,8 @@ class BETMovementBasicModel(BaseMovement):
             seg = self.agent.route_segments[seg_idx]
             self.agent.velocity = (seg[5] - seg[4]) / (seg[3] - seg[2]) if (seg[3] - seg[2]) > 0 else 0.0
 
-            if self.agent.model.real_world_delay:
-                self.agent.delay_factor = self.agent.model.delay_model(self.agent.model, self.agent)
-                if self.agent.delay_factor is not None:
-                    self.agent.velocity *= self.agent.delay_factor
+            if self.agent.model.real_world_delay and self.agent.delay_factor is not None:
+                self.agent.velocity *= self.agent.delay_factor
 
             # Check if planned charging station is on this segment 
             if self.agent.planned_charging_stop[1] in [cpo_info[0] for cpo_info in seg[8]]:
@@ -404,10 +408,7 @@ class BETMovementBasicModel(BaseMovement):
                 delta_soc_compare = -(self.agent.consumption_parametrization[1] / 1000 * traveled_distance_step) / self.agent.vehicle_class.battery_energy_netto  # Highway consumption
             else:
                 delta_soc_compare = -(self.agent.consumption_parametrization[0] / 1000 * traveled_distance_step) / self.agent.vehicle_class.battery_energy_netto  # Urban consumption
-            # if self.agent.velocity > 50/3.6:  # 50 km/h in m/s
-            #     energy_consumed_kwh = (self.agent.consumption_parametrization[1] / 1000 * traveled_distance_step)  # Energy consumption for the driven distance in this step in kWh
-            # else:
-            #     energy_consumed_kwh = (self.agent.consumption_parametrization[0] / 1000 * traveled_distance_step)  # Energy consumption for the driven distance in this step in kWh
+
             c_rate, power_available, delta_soc = self.agent.battery_model.battery_discharging(power_req_total=None, soc_start=self.agent.soc, vehicle_velocity=self.agent.velocity, dt=dt, substeps=self.agent.battery_model_substeps)
             self.agent.soc += delta_soc
 

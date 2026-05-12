@@ -1,9 +1,9 @@
 import ast
+import csv
 import math
 # import yaml
 # import json
 import numpy as np
-import pandas as pd
 from scipy.stats import gaussian_kde
 
 
@@ -81,7 +81,6 @@ def _sample_delay_factor(distribution_entry):
 class DelayModel:
     """Class to encapsulate delay modeling logic and data."""
     def __init__(self, model_config):
-        self.model_config = model_config
         self.real_world_delay_data_path = getattr(model_config, "real_world_delay_data_path", None)
         self.distance_intervals = None   # shape (n, 2): [[min, max], ...]
         self.delay_distributions = None  # list of gaussian_kde, one per interval
@@ -90,13 +89,20 @@ class DelayModel:
 
     def _load_delay_distributions(self):
         """Read traffic_delay_factors.csv and build a KDE per distance interval."""
-        df = pd.read_csv(self.real_world_delay_data_path)
-        df['delay_factors'] = df['delay_factors'].apply(ast.literal_eval)
-        self.distance_intervals = df[['distance_interval_min', 'distance_interval_max']].to_numpy(dtype=float)
-        self.delay_distributions = [gaussian_kde(np.array(factors, dtype=float)) for factors in df['delay_factors']]
+        intervals, distributions = [], []
+        with open(self.real_world_delay_data_path, newline='') as f:
+            reader = csv.reader(f)
+            next(reader)  # skip header
+            for row in reader:
+                # row[2:] are the list elements split by commas inside the brackets
+                factors = ast.literal_eval(','.join(row[2:]))
+                intervals.append((float(row[0]), float(row[1])))
+                distributions.append(gaussian_kde(np.array(factors, dtype=float)))
+        self.distance_intervals = np.array(intervals, dtype=float)
+        self.delay_distributions = distributions
 
 
-    def real_world_delay_model(model, vehicle):
+    def get_delay_factor(self, vehicle):
         """Return a delay factor sampled from the real-world delay distribution."""
         # Delay factor is assigned once per tour leg and reused for all steps within it.
         if vehicle.delay_factor is not None:
@@ -104,18 +110,22 @@ class DelayModel:
 
         if vehicle.distance_to_destination == -1:
             return None
-        if model.distance_intervals is None:
+        if self.distance_intervals is None:
             return None
 
         # Find which distance interval the tour length falls into.
         mask = (
-            (model.distance_intervals[:, 0] <= vehicle.distance_to_destination) &
-            (model.distance_intervals[:, 1] >  vehicle.distance_to_destination)
+            (self.distance_intervals[:, 0] <= vehicle.distance_to_destination / 1000) &
+            (self.distance_intervals[:, 1] >  vehicle.distance_to_destination / 1000)
         )
         indices = np.where(mask)[0]
         if len(indices) == 0:
-            return None
+            # If distance exceeds all intervals, use the highest interval's distribution.
+            if vehicle.distance_to_destination / 1000 > self.distance_intervals[-1, 1]:
+                indices = np.array([len(self.distance_intervals) - 1])
+            else:
+                return None
 
         # Sample one value from the KDE fitted to that interval's observed delay factors.
-        kde = model.delay_distributions[indices[0]]
+        kde = self.delay_distributions[indices[0]]
         return float(kde.resample(1)[0, 0])
