@@ -246,7 +246,6 @@ def calculate_shortest_detour(router, stations_np_update, station_reachability_f
                         station_detour_distance_forth = detour_distance_forth
                         origin_lat = best_route_info_forth.get('origin_lat', float('inf'))
                         origin_lon = best_route_info_forth.get('origin_lon', float('inf'))
-        print(f"Station {station_id}: Detour time forth: {station_detour_time_forth:.2f} seconds, Detour distance forth: {station_detour_distance_forth:.2f} meters.")
         if station_detour_time_forth == float('inf'):
             # Avoid infinity values for detour time and set it to 0.0 in that case
             station_detour_time_forth = 0.0
