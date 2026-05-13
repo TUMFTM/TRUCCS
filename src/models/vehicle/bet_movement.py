@@ -324,7 +324,9 @@ class BETMovementBasicModel(BaseMovement):
 
             seg = self.agent.route_segments[seg_idx]
             self.agent.velocity = (seg[5] - seg[4]) / (seg[3] - seg[2]) if (seg[3] - seg[2]) > 0 else 0.0
-
+            
+            velocity_compare = (seg[5] - seg[4]) / (seg[3] - seg[2]) if (seg[3] - seg[2]) > 0 else 0.0
+            
             if self.agent.model.real_world_delay and self.agent.delay_factor is not None:
                 self.agent.velocity *= self.agent.delay_factor
 
@@ -412,6 +414,7 @@ class BETMovementBasicModel(BaseMovement):
             c_rate, power_available, delta_soc = self.agent.battery_model.battery_discharging(power_req_total=None, soc_start=self.agent.soc, vehicle_velocity=self.agent.velocity, dt=dt, substeps=self.agent.battery_model_substeps)
             self.agent.soc += delta_soc
 
+            _, _, delta_soc_compare = self.agent.battery_model.battery_discharging(power_req_total=None, soc_start=self.agent.soc, vehicle_velocity=velocity_compare, dt=dt, substeps=self.agent.battery_model_substeps)
             # print(f"consumption: {power_available*dt/3600/1000/(traveled_distance_step/1000)} kWh/km, Energy consumed: {power_available*dt/3600/1000:.6f} kWh, traveled distance step: {traveled_distance_step:.2f} m, Velocity: {self.agent.velocity:.2f} m/s, Delta SOC: {delta_soc:.6f}, Delta SOC compare: {delta_soc_compare:.6f}")
             # print(f"BET ID {self.agent.unique_id}, C-rate: {c_rate:.2f}, Power available: {power_available:.2f} W, Delta SOC: {delta_soc:.6f}, Velocity: {self.agent.velocity:.2f} m/s, Consumed energy: {-delta_soc*self.agent.vehicle_class.battery_energy_netto:.2f} kWh")
             # print(f"BET ID {self.agent.unique_id}, Delta SOC: {delta_soc:.6f}, Velocity: {self.agent.velocity:.2f} m/s, Consumed energy: {power_available:.2f} kWh/km")

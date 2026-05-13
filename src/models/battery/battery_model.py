@@ -86,13 +86,24 @@ class BatteryModelBasic(BatteryModelBase):
 
 
     def battery_discharging(self, power_req_total=None, soc_start=None, vehicle_velocity=None, dt=None, substeps=None):
-        """Compute SOC reduction from the required power demand for one timestep using an OCV-resistance model."""
-        """
-        if vehicle_velocity > 50/3.6:  # 50 km/h in m/s
-            delta_soc = - (self.agent.consumption_parametrization[1] / 1000 * vehicle_velocity * dt / 3600.0)  # Highway consumption
-        else:
-            delta_soc = - (self.agent.consumption_parametrization[0] / 1000 * vehicle_velocity * dt / 3600.0)  # Urban consumption
-        return 0.0, 0.0, delta_soc
+        """Compute SOC reduction from the required power demand for one timestep using an OCV-resistance model.
+
+        Three approaches are available, selected at the movement-model level (ascending computational load):
+
+        Approach 1 – Empirical (BETMovementBasicModel):
+            Called with vehicle_velocity only. Two fixed consumption values (urban / highway)
+            selected by a 50 km/h threshold.  P = consumption_kWh_km * 3600 * v
+            Fastest; no vehicle physics parameters required beyond consumption_parametrization.
+
+        Approach 2 – Physics with elevation, no acceleration (BETMovementSimpleModel):
+            vehicle_model_dt is called with acceleration=0. It computes power_req_total from
+            F_rr + F_aero + F_gravity (road grade included) and passes it here.
+            Captures v³ aero drag and elevation changes; ignores inertial forces.
+
+        Approach 3 – Full physics (BETMovementAccelerationModel):
+            vehicle_model_dt is called with real acceleration. power_req_total includes
+            F_rr + F_aero + F_gravity + F_inertia and accounts for regenerative braking.
+            Most accurate; highest computational load.
         """
 
         h = dt / substeps   # in seconds
@@ -100,13 +111,18 @@ class BatteryModelBasic(BatteryModelBase):
         total_energy = 0.0
         total_current = 0.0
 
-        # Energy used in this substep:
-        if vehicle_velocity > 50/3.6:  # 50 km/h in m/s
-            consumption_kWh_km = (self.agent.consumption_parametrization[1])  # in kWh/km
-        else:
-            consumption_kWh_km = (self.agent.consumption_parametrization[0])  # in kWh/km
+        # Approaches 2 & 3: power pre-computed by vehicle_model_dt (includes elevation;
+        # approach 3 additionally includes acceleration and regenerative braking).
+        if power_req_total is not None:
+            power_req = power_req_total
 
-        power_req = consumption_kWh_km * 3600 * vehicle_velocity     # in W
+        # Approach 1: empirical step function based on velocity threshold.
+        else:
+            if vehicle_velocity > 50 / 3.6:
+                consumption_kWh_km = self.agent.consumption_parametrization[1]  # highway, kWh/km
+            else:
+                consumption_kWh_km = self.agent.consumption_parametrization[0]  # urban, kWh/km
+            power_req = consumption_kWh_km * 3600 * vehicle_velocity  # in W
 
         for _ in range(substeps):
             ocv = np.interp(soc, self.agent.battery_class.ocv_discharge[:, 0], self.agent.battery_class.ocv_discharge[:, 1])  # in V

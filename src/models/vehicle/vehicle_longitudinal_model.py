@@ -161,7 +161,7 @@ class VehicleLongitudinalModel:
         power_total = power_traction + self.agent.vehicle_class.power_aux_consumers  # Total power in Watts
 
         # c_rate, power_available, delta_soc = self.agent.battery_model.battery_discharging(power_total, dt)
-        c_rate, power_available, delta_soc = self.agent.battery_model.battery_discharging(power_total=power_total, soc_start=self.agent.soc, vehicle_velocity=self.agent.velocity, dt=dt, substeps=self.agent.battery_model_substeps)
+        c_rate, power_available, delta_soc = self.agent.battery_model.battery_discharging(power_req_total=power_total, soc_start=self.agent.soc, vehicle_velocity=self.agent.velocity, dt=dt, substeps=self.agent.battery_model_substeps)
 
 
         # Recalculate velocity change based on available power (accounting for limits)
