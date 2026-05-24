@@ -6,6 +6,7 @@ import io
 import sys
 import os
 import numpy as np
+from collections import defaultdict
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
@@ -77,7 +78,7 @@ def build_station_map_back(stations, router, time_limit=180):
     return station_reachability_back
 
 
-def station_candidates_along_route(route_edge_ids, station_reachability_forth, station_reachability_back, stations_np, router, calculate_detour=True):
+def station_candidates_along_route(route_edge_ids, station_reachability_forth, station_reachability_back, stations_np, router, calculate_detour=True, max_detour_time=0.0):
     """Return candidate stations reachable from any edge on the route using pre-built SPT reachability maps."""
     if stations_np is None or len(stations_np) == 0:
         return None
@@ -151,7 +152,8 @@ def station_candidates_along_route(route_edge_ids, station_reachability_forth, s
         station_reachability_back=station_reachability_back,
         found_stations_forth=found_stations_forth,
         found_stations_back=found_stations_back,
-        calculate_detour=calculate_detour
+        calculate_detour=calculate_detour,
+        max_detour_time=max_detour_time
     )
 
     # Create output numpy array from stations_np_update and detour_times
@@ -172,96 +174,76 @@ def station_candidates_along_route(route_edge_ids, station_reachability_forth, s
     return np.array(output_array)
 
 
-def calculate_shortest_detour(router, stations_np_update, station_reachability_forth, station_reachability_back, found_stations_forth, found_stations_back, calculate_detour=True):
+def calculate_shortest_detour(router, stations_np_update, station_reachability_forth, station_reachability_back, found_stations_forth, found_stations_back, calculate_detour=True, max_detour_time=0.0):
     """Compute the shortest detour time to each candidate station using closest reachable route edges (includes both ways to the CPO and back to the route)."""
-    # Calculate the shortest detour time for each candidate station based on the reachable edges in both directions
-    # Only take the lon and lat from found_edge_ids_forth and found_edge_ids_back to calculate detour time, as they represent the actual edges along the route that are reachable from the station
-    
-    detour_times = []
-    detour_distance = []
-    station_origins_lat = []
-    station_origins_lon = []
+    station_ids = stations_np_update[:, 0]
+
     if not calculate_detour:
-        return [(station_id, np.nan) for station_id in stations_np_update[:, 0]]
-    
+        detour_times = [(s_id, max_detour_time) for s_id in station_ids]
+        detour_distance = [(s_id, max_detour_time * 72 / 3.6) for s_id in station_ids]
+        station_origins_lon = [(s_id, float('inf')) for s_id in station_ids]
+        station_origins_lat = [(s_id, float('inf')) for s_id in station_ids]
+        return detour_times, detour_distance, station_origins_lon, station_origins_lat
+
+    # Collect all OD pairs for every station in one pass so we can issue
+    # a single route_batch call instead of one call per station.
+    all_origins = []
+    all_destinations = []
+    pair_station_ids = []
+
     for station in stations_np_update:
         station_id = station[0]
-        station_detour_time_forth = float('inf')
-        station_detour_time_back = 0.0
-        station_detour_distance_forth = 0.0
-        origin_lon = float('inf')
-        origin_lat = float('inf')
+        try:
+            station_key = station_id if station_id in found_stations_forth else int(station_id)
+        except (TypeError, ValueError):
+            station_key = station_id
 
-        # Align station id dtype with lookup dict keys.
-        if station_id in found_stations_forth:
-            station_key_forth = station_id
+        for eid in found_stations_forth.get(station_key, set()):
+            edge = station_reachability_forth.get(eid)
+            if edge is None:
+                continue
+            all_origins.append((edge['edge_lon'], edge['edge_lat']))
+            all_destinations.append((station[1], station[2]))
+            pair_station_ids.append(station_id)
+
+    # Single parallelised batch call across all stations and all their candidate edges.
+    all_route_infos = router.route_batch(all_origins, all_destinations, progress_callback=None) if all_origins else []
+
+    # Group results back by station id.
+    station_route_infos: dict = defaultdict(list)
+    for route_info, s_id in zip(all_route_infos, pair_station_ids):
+        station_route_infos[s_id].append(route_info)
+
+    detour_times = []
+    detour_distance = []
+    station_origins_lon = []
+    station_origins_lat = []
+
+    for station in stations_np_update:
+        station_id = station[0]
+        valid = [r for r in station_route_infos.get(station_id, []) if isinstance(r, dict) and 'error' not in r]
+
+        if valid:
+            best = min(valid, key=lambda r: r.get('total_time_ms', 0.0))
+            d_time = best.get('total_time_ms', 0.0) / 1000.0
+            d_dist = best.get('total_distance_m', 0.0)
+            o_lon = best.get('origin_lon', float('inf'))
+            o_lat = best.get('origin_lat', float('inf'))
         else:
-            try:
-                station_key_forth = int(station_id)
-            except (TypeError, ValueError):
-                station_key_forth = station_id
+            d_time = 0.0
+            d_dist = 0.0
+            o_lon = float('inf')
+            o_lat = float('inf')
 
-        if station_id in found_stations_back:
-            station_key_back = station_id
-        else:
-            try:
-                station_key_back = int(station_id)
-            except (TypeError, ValueError):
-                station_key_back = station_id
-
-        # Forth calculation: Get the closest reachable edge, that is on the route and within the time limit and calculate the detour time from the edge to that station
-        found_edge_ids_forth = found_stations_forth.get(station_key_forth, set())
-        if found_edge_ids_forth:
-            origins = [
-                (station_reachability_forth[eid]['edge_lon'], station_reachability_forth[eid]['edge_lat'])
-                for eid in found_edge_ids_forth
-            ]
-            destinations = [(station[1], station[2])] * len(found_edge_ids_forth)  # station lon, lat
-
-            route_infos = router.route_batch(
-                origins,
-                destinations,
-                progress_callback=None
-            )
-
-            if not route_infos:
-                route_infos = []
-
-            # Only take the minimum detour time from all reachable edges in the forth direction and extract the corresponding distance as well.
-            if route_infos:
-                valid_route_infos_forth = [
-                    route_info
-                    for route_info in route_infos
-                    if isinstance(route_info, dict) and 'error' not in route_info
-                ]
-                if valid_route_infos_forth:
-                    # print(f"Station {station_id}: Valid detour times forth: {valid_times_forth}")
-                    # print(f"Station {station_id}: Corresponding edge IDs forth: {found_edge_ids_forth}")
-                    best_route_info_forth = min(valid_route_infos_forth, key=lambda r: r.get('total_time_ms', 0.0))
-                    detour_time_forth = best_route_info_forth.get('total_time_ms', 0.0) / 1000.0  # Convert ms to seconds
-                    detour_distance_forth = best_route_info_forth.get('total_distance_m', 0.0)
-                    if detour_time_forth < station_detour_time_forth:
-                        # print(f"Station {station_id}: New best detour time forth: {detour_time_forth:.2f} seconds (previous: {station_detour_time_forth:.2f} seconds).")
-                        station_detour_time_forth = detour_time_forth
-                        station_detour_distance_forth = detour_distance_forth
-                        origin_lat = best_route_info_forth.get('origin_lat', float('inf'))
-                        origin_lon = best_route_info_forth.get('origin_lon', float('inf'))
-        if station_detour_time_forth == float('inf'):
-            # Avoid infinity values for detour time and set it to 0.0 in that case
-            station_detour_time_forth = 0.0
-            station_detour_distance_forth = 0.0
-        else:
-            station_detour_time = station_detour_time_forth                 # Only consider the detour time in the forth direction, as the back direction is usually similar and calculating both directions for all stations can be computationally expensive. This is an approximation to reduce the number of route calculations while still providing a reasonable estimate of the detour time.
-            station_detour_distance = station_detour_distance_forth         # Only consider the detour distance in the forth direction for the same reason as above.
-        detour_times.append((station_id, station_detour_time))
-        detour_distance.append((station_id, station_detour_distance))
-        station_origins_lon.append((station_id, origin_lon))
-        station_origins_lat.append((station_id, origin_lat))
+        detour_times.append((station_id, d_time))
+        detour_distance.append((station_id, d_dist))
+        station_origins_lon.append((station_id, o_lon))
+        station_origins_lat.append((station_id, o_lat))
 
     return detour_times, detour_distance, station_origins_lon, station_origins_lat
 
 
-def find_charging_stations_along_route(route_edge_ids, route_coordinates, stations_np, station_reachability_forth, station_reachability_back, route_geometry_3035=None, router=None, calculate_detour=True) -> np.ndarray:
+def find_charging_stations_along_route(route_edge_ids, route_coordinates, stations_np, station_reachability_forth, station_reachability_back, route_geometry_3035=None, router=None, calculate_detour=True, max_detour_time=0.0) -> np.ndarray:
     """Return all charging stations reachable as a detour from the given route with their detour times."""
     if route_geometry_3035 is not None:
         # Use pre-transformed geometry if provided
@@ -282,7 +264,8 @@ def find_charging_stations_along_route(route_edge_ids, route_coordinates, statio
         station_reachability_back=station_reachability_back,
         stations_np=stations_np,
         router=router,
-        calculate_detour=calculate_detour
+        calculate_detour=calculate_detour,
+        max_detour_time=max_detour_time
     )
 
     # Distance calculation

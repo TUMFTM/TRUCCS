@@ -1,30 +1,27 @@
 import sys
 import os
 import numpy as np
-import math
-from dataclasses import dataclass, field
 import random as rndm
 import yaml
 import pandas as pd
 import geopandas as gpd
-from shapely.geometry import Point, LineString
+from shapely.geometry import Point
 from pyproj import Transformer
-from datetime import datetime, timedelta
+from datetime import datetime
 import argparse
 import matplotlib
 matplotlib.use("tkAgg")
-import matplotlib.pyplot as plt
+import xml.etree.ElementTree as ET
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from src.utils import utils
-from src.utils.enums import BETActivity, BETArrival, BETActivityGoal, BETDestination, BETReservationStrategy, BETIntelligence, ChargingContract, CPOBookingIntelligence, CPOEnergyManagementIntelligence, CPOIntelligence
 
 
 """CPO"""
 # agent_id, location, network_node, site_power_max, charging_power_max, eigenverbrauchskurve, n_cp, n_queue_spots, n_parking_spots, booking_intelligence, energy_management_intelligence, behaviour_intelligence, additional_services, n_cp_available, n_queueing, n_parking, n_arrival, current_eigenconsumtion, current_charging_power, current_available_power_site, charge_points, queue_spots, parking_spots, arrived_list, total_energy_charged, charging_price, reservation_price
 
-def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_area_poly):
+def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_area_poly, df_parking_lots=None):
     """Filter charging infrastructure to the simulation area and build the CPO agent initialisation DataFrame."""
     # Only implement the CPO located inside the simulation world area
     # new_cpo_nodes = df_new_cpo_nodes[['node_id', 'lon', 'lat']].to_numpy()  # Convert to numpy array
@@ -70,7 +67,29 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
 
     # site_power_max = [(params['CIS_expansion_factor'] * float(df_charging_infrastructure.iloc[cpo_id, 5])) for cpo_id in cpo_node_ids]     # in [kVA]
     site_power_max = [float(df_charging_infrastructure.at[cpo_id, 'netzanschlussleistung_2035_kva']) for cpo_id in cpo_node_ids]     # in [kVA]
-    
+
+    # Take the name of the CPO from the infrastructure file, and search for it in the parking lots file to get the number of parking spots at that CPO. If no match is found, set it to the number specified in the parameters.
+    if df_parking_lots is not None:
+        # Find the number of parking spots for each CPO by matching the name in the charging infrastructure with the name in the parking lots data (case-insensitive, ignoring leading/trailing whitespace). If no match is found, set it to the number specified in the parameters.
+        # Remove matched parking lots from the parking lot dataframe to avoid double counting them as separate parking lots later on.
+        parking_lookup = {
+            name.strip().lower(): spots
+            for name, spots in zip(df_parking_lots["name"], df_parking_lots["n_parking_spots"])
+        }
+        matched_names = set()
+        n_parking_spots_list = []
+        for cpo_id in cpo_node_ids:
+            key = df_charging_infrastructure.at[cpo_id, 'name'].strip().lower()
+            n_parking_spots_list.append(parking_lookup.get(key, params["n_parking_spots"]))
+            if key in parking_lookup:
+                matched_names.add(key)
+        df_parking_lots.drop(
+            df_parking_lots[df_parking_lots["name"].str.strip().str.lower().isin(matched_names)].index,
+            inplace=True,
+        )
+    else:
+        n_parking_spots_list = [params["n_parking_spots"]] * len(cpo_node_ids)
+
     """
     # Number of charge points depending on CCS/MCS and grid connection power of site
     n_cp_mcs_power_site = [(params['share_mcs_cp'] * site_power * params['power_factor_mcs']) / (params['mcs_power_max']) for site_power in site_power_max]
@@ -170,21 +189,8 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
         charge_points.append(site_charge_points)
     """
 
-    # for i in range(n_cp_ccs):
-    #     charge_points.append([i, 0, params['ccs_power_max'], params['ccs_power_max'], 0.0, 0, -1, 0.0])
-    # for i in range(n_cp_ccs, n_cp_mcs):
-    #     charge_points.append([i, 1, params['mcs_power_max'], params['mcs_power_max'], 0.0, 0, -1, 0.0])
-    # charge_points = np.array([[i, 0, 400.0, 200.0, 0, -1, 0.0] for i in range(n_parking_spots)])
     n_queue_spots = params['n_queue_spots']
-    n_parking_spots = params['n_parking_spots']
-
-    queue_spots = None #deque()
-    arrived_list = None #deque()
-    
-    # parking_spots = []
-    # for i in range(n_parking_spots):
-    #     parking_spots.append([i, 0, -1, 0.0])
-
+    # n_parking_spots = params['n_parking_spots']
 
     df_cpo_agents = pd.DataFrame({
         # Let agent_id start at 1:
@@ -195,7 +201,7 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
         "eigenverbrauchskurve": [0.0] * len(cpo_node_ids),
         # "n_cp": n_cp,
         "n_queue_spots": [n_queue_spots] * len(cpo_node_ids),
-        "n_parking_spots": [n_parking_spots] * len(cpo_node_ids),
+        "n_parking_spots": n_parking_spots_list,
         # "booking_intelligence": [CPOBookingIntelligence.booking_adhoc_only.name] * len(cpo_node_ids),
         "booking_intelligence": [params["booking_intelligence"]] * len(cpo_node_ids),
         "reservation_strategy": [params["reservation_strategy"]] * len(cpo_node_ids),
@@ -232,6 +238,64 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
     return df_cpo_agents
 
 
+def create_parking_lot_df(df_parking_lots, params):
+    """Create a DataFrame for parking lots that are not located at CPOs."""
+
+    # If number of parking spots == 0, remove it from the dataframe
+    df_parking_lots = df_parking_lots[df_parking_lots["n_parking_spots"] > 0]
+
+    df_parking_lot_agents = pd.DataFrame({
+        "agent_id": [i + 1 for i in range(df_parking_lots.shape[0])],      #In MESA Agent indexation starts at 1
+        "location": [[float(lon), float(lat)] for lon, lat in zip(df_parking_lots["lon"], df_parking_lots["lat"])],
+        "n_parking_spots": df_parking_lots["n_parking_spots"],
+        "additional_services": [0.0] * len(df_parking_lots),
+        "n_queue_spots": [params['n_queue_spots']] * len(df_parking_lots),
+    })
+
+    df_parking_lot_agents.to_parquet(utils.find_free_filename(params['parking_list']), index=False)
+    print(f"Number of parking lots in the specified area: {len(df_parking_lot_agents)}")
+    return df_parking_lot_agents
+
+
+def read_parking_lots(params, simulation_area_poly):
+    NS = {"d2": "http://datex2.eu/schema/2/2_0"}
+    _transformer = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True)
+
+    tree = ET.parse(
+        params['data_parking_lots'],
+        parser=ET.XMLParser(encoding="iso-8859-1"),
+    )
+    xml_root = tree.getroot()
+
+    records = []
+    for record in xml_root.findall(".//d2:parkingRecord", NS):
+        name_el = record.find(".//d2:parkingName/d2:values/d2:value", NS)
+        lat_el = record.find(".//d2:pointCoordinates/d2:latitude", NS)
+        lon_el = record.find(".//d2:pointCoordinates/d2:longitude", NS)
+
+        if lat_el is None or lon_el is None:
+            continue
+        lat, lon = float(lat_el.text), float(lon_el.text)
+        x, y = _transformer.transform(lon, lat)
+        if not simulation_area_poly.contains(Point(x, y)):
+            continue
+
+        lorry_group = record.find(".//d2:groupOfParkingSpaces[@groupIndex='1']/d2:parkingSpaceBasics/d2:parkingNumberOfSpaces", NS)
+        n_spots = int(lorry_group.text) if lorry_group is not None else 0
+
+        records.append({
+            "id": record.get("id"),
+            "name": name_el.text if name_el is not None else "",
+            "n_parking_spots": n_spots,
+            "lon": lon,
+            "lat": lat,
+        })
+
+    df_parking_lots = pd.DataFrame(records)
+
+    return df_parking_lots
+
+
 def get_input_files(params):
     """Load charging infrastructure CSV and derive the simulation area polygon from state border geodata."""
     # G_simulation = ox.load_graphml(filepath=params['G_simulation'])
@@ -263,7 +327,11 @@ def get_input_files(params):
     # gdf_sim_geoseries.plot(ax=ax, color='none', edgecolor='red')
     # plt.show()
 
-    return df_charging_infrastructure, simulation_area_poly
+    df_parking_lots = None
+    if params['enable_parking_lots_cpo']:
+        df_parking_lots = read_parking_lots(params, simulation_area_poly)
+
+    return df_charging_infrastructure, simulation_area_poly, df_parking_lots
 
 
 if __name__ == "__main__":
@@ -278,8 +346,12 @@ if __name__ == "__main__":
     transformer_reverse = Transformer.from_crs("EPSG:3035", "EPSG:4326", always_xy=True)
 
     # Get the input files and convert them to metric european crs EPSG:3035
-    print("Start loading input files")
-    df_charging_infrastructure, simulation_area_poly = get_input_files(params)
+    print("Loading input files...")
+    df_charging_infrastructure, simulation_area_poly, df_parking_lots = get_input_files(params)
 
-    print("Start creating CPO population")
-    create_cpo_df(df_charging_infrastructure, transformer, params, simulation_area_poly)
+    print("Creating CPO population...")
+    create_cpo_df(df_charging_infrastructure, transformer, params, simulation_area_poly, df_parking_lots)
+
+    if params['enable_parkings'] and df_parking_lots is not None:
+        print("Creating parking lot data...")
+        create_parking_lot_df(df_parking_lots, params)

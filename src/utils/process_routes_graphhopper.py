@@ -11,6 +11,8 @@ import os
 import sys
 import ast
 
+from src.utils.enums import StationType
+
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 def routing_with_graphhopper_batch(
@@ -490,57 +492,14 @@ def process_route_with_graphhopper(
 #     return segs_out
 
 
-def map_stations_to_segments_old(segments, stations):
-    """Map charging stations to route segments.
-    Segment format: [seg_idx, cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, lat_in, lon_in, lat_out, lon_out, stations]
-    Indices: 0=seg_idx, 1=cum_time_in, 2=cum_time_out, 3=cum_dist_in, 4=cum_dist_out, 5=elevation_in, 6=elevation_out, 7=lat_in, 8=lon_in, 9=lat_out, 10=lon_out, 11=stations
-    Station format (list): [id, lat, lon, dist_along_route, time_along_route_s, fraction_on_segment]
-    Indices: 0=id, 1=lat, 2=lon, 3=dist_along_route, 4=time_along_route_s, 5=fraction_on_segment
-    """
-    seg_idx = 0
-    n = len(segments)
-
-    for s in stations:
-        # Handle case where stations might be strings (from CSV parsing)
-        if isinstance(s, str):
-            try:
-                s = ast.literal_eval(s)
-            except (ValueError, SyntaxError):
-                continue  # Skip invalid station data
-        
-        d = s[3]  # dist_along_route
-
-        # Advance segment index monotonically (stations are sorted by distance)
-        while seg_idx < n and d > segments[seg_idx][4]:  # cum_dist_out
-            seg_idx += 1
-
-        if seg_idx == n:
-            continue  # station beyond route end
-
-        seg = segments[seg_idx]
-
-        if seg[3] <= d <= seg[4]:  # cum_dist_in <= d <= cum_dist_out
-            # fraction within segment
-            dist_span = seg[4] - seg[3]  # cum_dist_out - cum_dist_in
-            f = (d - seg[3]) / dist_span if dist_span > 0 else 0.0  # (d - cum_dist_in) / dist_span
-
-            # interpolate arrival time
-            time_span = seg[2] - seg[1]  # cum_time_out - cum_time_in
-            s[4] = seg[1] + f * time_span  # time_along_route_s = cum_time_in + f * time_span
-            # store mapping info
-            s[5] = f  # fraction_on_segment
-
-            # attach station to segment
-            seg[11].append(s)  # stations list
-    return segments
-
-
-def map_stations_to_segments(segments, stations):
+def map_stations_to_segments(segments, stations, station_type=StationType.public_cpo.value):
     """Map charging stations to route segments.
     Segment format: [seg_idx, edge_id, cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, stations]
     Indices: 0=seg_idx, 1=edge_id, 2=cum_time_in, 3=cum_time_out, 4=cum_dist_in, 5=cum_dist_out, 6=elevation_in, 7=elevation_out, 8=stations
     Station format (list): [id, lat, lon, dist_along_route, time_along_route_s, fraction_on_segment]
     Indices: 0=id, 1=lat, 2=lon, 3=dist_along_route, 4=time_along_route_s, 5=fraction_on_segment
+    Parking lot format (list): [id, lat, lon, dist_along_route, time_along_route_s, fraction_on_segment, detour_time, detour_distance, type]
+    Indices: 0=id, 1=lat, 2=lon, 3=dist_along_route, 4=time_along_route_s, 5=fraction_on_segment, 6=detour_time, 7=detour_distance, 8=type (cpo=1 or parking_lot=0)
     """
     seg_idx = 0
     n = len(segments)
@@ -580,7 +539,7 @@ def map_stations_to_segments(segments, stations):
             lon = float(stations[s][1])
             lat = float(stations[s][2])
 
-            st = [sid, lat, lon, d, time_at, frac, t_detour, d_detour]  # station info with mapping details
+            st = [sid, lat, lon, d, time_at, frac, t_detour, d_detour, station_type]  # station info with mapping details
             # attach copied station to segment
             seg[8].append(st)
                 
