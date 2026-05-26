@@ -1,7 +1,6 @@
 # IMport necessary libraries
 import pandas as pd
 import math
-import gc
 import numpy as np
 from tqdm import tqdm
 from shapely.geometry import LineString, Point
@@ -11,9 +10,9 @@ import os
 import sys
 import ast
 
-from src.utils.enums import StationType
-
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
+from utils.enums import StationType
 
 def routing_with_graphhopper_batch(
         df,

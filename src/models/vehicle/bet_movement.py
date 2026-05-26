@@ -26,9 +26,46 @@ class BaseMovement(ABC):
             self.agent.activity = BETActivity.arrived_cpo
             self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop[8])
             self.agent.pausing_goal = self.agent.pausing_regulation[2]
+
+        elif self.agent.planned_charging_stop[4] == StopType.onroute_no_charging.value:
+            self.agent.activity_goal = BETActivityGoal.parking
+            self.agent.activity = BETActivity.arrived_parking
+            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop[8])
+            self.agent.pausing_goal = self.agent.pausing_regulation[2]
+
+        elif self.agent.planned_charging_stop[4] == StopType.onroute_split_first.value:
+            self.agent.activity_goal = BETActivityGoal.onroute_break
+            self.agent.activity = BETActivity.arrived_cpo
+            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop[8])
+            self.agent.pausing_goal = self.agent.pausing_regulation[3]
+
+        elif self.agent.planned_charging_stop[4] == StopType.onroute_split_second.value:
+            self.agent.activity_goal = BETActivityGoal.onroute_break
+            self.agent.activity = BETActivity.arrived_cpo
+            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop[8])
+            self.agent.pausing_goal = self.agent.pausing_regulation[4]
+
+        elif self.agent.planned_charging_stop[4] == StopType.onroute_no_charging_split_first.value:
+            self.agent.activity_goal = BETActivityGoal.parking
+            self.agent.activity = BETActivity.arrived_parking
+            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop[8])
+            self.agent.pausing_goal = self.agent.pausing_regulation[3]
+
+        elif self.agent.planned_charging_stop[4] == StopType.onroute_no_charging_split_second.value:
+            self.agent.activity_goal = BETActivityGoal.parking
+            self.agent.activity = BETActivity.arrived_parking
+            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop[8])
+            self.agent.pausing_goal = self.agent.pausing_regulation[4]
+        
+
         elif self.agent.planned_charging_stop[4] == StopType.overnight.value:
             self.agent.activity_goal = BETActivityGoal.overnight_break
             self.agent.activity = BETActivity.arrived_cpo
+            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop[8])
+            self.agent.pausing_goal = self.agent.pausing_regulation[5]
+        elif self.agent.planned_charging_stop[4] == StopType.overnight_no_charging.value:
+            self.agent.activity_goal = BETActivityGoal.parking
+            self.agent.activity = BETActivity.arrived_parking
             self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop[8])
             self.agent.pausing_goal = self.agent.pausing_regulation[5]
         elif self.agent.planned_charging_stop[4] == StopType.destination_overnight.value:

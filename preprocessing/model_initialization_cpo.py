@@ -203,6 +203,7 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
         "n_queue_spots": [n_queue_spots] * len(cpo_node_ids),
         "n_parking_spots": n_parking_spots_list,
         # "booking_intelligence": [CPOBookingIntelligence.booking_adhoc_only.name] * len(cpo_node_ids),
+        "parking_lot_booking_intelligence": [params["parking_lot_booking_intelligence"]] * len(cpo_node_ids),
         "booking_intelligence": [params["booking_intelligence"]] * len(cpo_node_ids),
         "reservation_strategy": [params["reservation_strategy"]] * len(cpo_node_ids),
         "reservation_misuse_policy": [params["reservation_misuse_policy"]] * len(cpo_node_ids),
@@ -238,14 +239,14 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
     return df_cpo_agents
 
 
-def create_parking_lot_df(df_parking_lots, params):
+def create_parking_lot_df(df_parking_lots, params, idx_min=0):
     """Create a DataFrame for parking lots that are not located at CPOs."""
 
     # If number of parking spots == 0, remove it from the dataframe
     df_parking_lots = df_parking_lots[df_parking_lots["n_parking_spots"] > 0]
 
     df_parking_lot_agents = pd.DataFrame({
-        "agent_id": [i + 1 for i in range(df_parking_lots.shape[0])],      #In MESA Agent indexation starts at 1
+        "agent_id": [i + idx_min for i in range(df_parking_lots.shape[0])],      #In MESA Agent indexation starts at 1
         "location": [[float(lon), float(lat)] for lon, lat in zip(df_parking_lots["lon"], df_parking_lots["lat"])],
         "n_parking_spots": df_parking_lots["n_parking_spots"],
         "additional_services": [0.0] * len(df_parking_lots),
@@ -350,8 +351,8 @@ if __name__ == "__main__":
     df_charging_infrastructure, simulation_area_poly, df_parking_lots = get_input_files(params)
 
     print("Creating CPO population...")
-    create_cpo_df(df_charging_infrastructure, transformer, params, simulation_area_poly, df_parking_lots)
+    df_cpo_agents = create_cpo_df(df_charging_infrastructure, transformer, params, simulation_area_poly, df_parking_lots)
 
     if params['enable_parkings'] and df_parking_lots is not None:
         print("Creating parking lot data...")
-        create_parking_lot_df(df_parking_lots, params)
+        create_parking_lot_df(df_parking_lots, params, len(df_cpo_agents)+1)
