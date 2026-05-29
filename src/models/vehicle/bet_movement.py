@@ -21,71 +21,71 @@ class BaseMovement(ABC):
 
     def update_bet_state(self) -> None:
         """Update the agent's activity and goal state upon arrival at the planned stop."""
-        if self.agent.planned_charging_stop[4] == StopType.onroute.value:
+        if self.agent.planned_charging_stop.stop_type == StopType.onroute.value:
             self.agent.activity_goal = BETActivityGoal.onroute_break
             self.agent.activity = BETActivity.arrived_cpo
-            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop[8])
-            self.agent.pausing_goal = self.agent.pausing_regulation[2]
+            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
+            self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
 
-        elif self.agent.planned_charging_stop[4] == StopType.onroute_no_charging.value:
+        elif self.agent.planned_charging_stop.stop_type == StopType.onroute_no_charging.value:
             self.agent.activity_goal = BETActivityGoal.parking
             self.agent.activity = BETActivity.arrived_parking
-            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop[8])
-            self.agent.pausing_goal = self.agent.pausing_regulation[2]
+            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
+            self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
 
-        elif self.agent.planned_charging_stop[4] == StopType.onroute_split_first.value:
+        elif self.agent.planned_charging_stop.stop_type == StopType.onroute_split_first.value:
             self.agent.activity_goal = BETActivityGoal.onroute_break
             self.agent.activity = BETActivity.arrived_cpo
-            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop[8])
-            self.agent.pausing_goal = self.agent.pausing_regulation[3]
+            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
+            self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_first
 
-        elif self.agent.planned_charging_stop[4] == StopType.onroute_split_second.value:
+        elif self.agent.planned_charging_stop.stop_type == StopType.onroute_split_second.value:
             self.agent.activity_goal = BETActivityGoal.onroute_break
             self.agent.activity = BETActivity.arrived_cpo
-            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop[8])
-            self.agent.pausing_goal = self.agent.pausing_regulation[4]
+            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
+            self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_second
 
-        elif self.agent.planned_charging_stop[4] == StopType.onroute_no_charging_split_first.value:
+        elif self.agent.planned_charging_stop.stop_type == StopType.onroute_no_charging_split_first.value:
             self.agent.activity_goal = BETActivityGoal.parking
             self.agent.activity = BETActivity.arrived_parking
-            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop[8])
-            self.agent.pausing_goal = self.agent.pausing_regulation[3]
+            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
+            self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_first
 
-        elif self.agent.planned_charging_stop[4] == StopType.onroute_no_charging_split_second.value:
+        elif self.agent.planned_charging_stop.stop_type == StopType.onroute_no_charging_split_second.value:
             self.agent.activity_goal = BETActivityGoal.parking
             self.agent.activity = BETActivity.arrived_parking
-            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop[8])
-            self.agent.pausing_goal = self.agent.pausing_regulation[4]
+            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
+            self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_second
         
 
-        elif self.agent.planned_charging_stop[4] == StopType.overnight.value:
+        elif self.agent.planned_charging_stop.stop_type == StopType.overnight.value:
             self.agent.activity_goal = BETActivityGoal.overnight_break
             self.agent.activity = BETActivity.arrived_cpo
-            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop[8])
-            self.agent.pausing_goal = self.agent.pausing_regulation[5]
-        elif self.agent.planned_charging_stop[4] == StopType.overnight_no_charging.value:
+            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
+            self.agent.pausing_goal = self.agent.pausing_regulation.overnight_time_break_min
+        elif self.agent.planned_charging_stop.stop_type == StopType.overnight_no_charging.value:
             self.agent.activity_goal = BETActivityGoal.parking
             self.agent.activity = BETActivity.arrived_parking
-            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop[8])
-            self.agent.pausing_goal = self.agent.pausing_regulation[5]
-        elif self.agent.planned_charging_stop[4] == StopType.destination_overnight.value:
+            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
+            self.agent.pausing_goal = self.agent.pausing_regulation.overnight_time_break_min
+        elif self.agent.planned_charging_stop.stop_type == StopType.destination_overnight.value:
             self.agent.activity_goal = BETActivityGoal.overnight_break
             self.agent.activity = BETActivity.arrived_destination
-            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop[8])
-            self.agent.pausing_goal = self.agent.pausing_regulation[5]
-        elif self.agent.planned_charging_stop[4] == StopType.destination_onroute.value:
+            self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
+            self.agent.pausing_goal = self.agent.pausing_regulation.overnight_time_break_min
+        elif self.agent.planned_charging_stop.stop_type == StopType.destination_onroute.value:
             self.agent.activity_goal = BETActivityGoal.onroute_break
             self.agent.activity = BETActivity.arrived_destination
-            self.agent.pausing_goal = self.agent.pausing_regulation[2]
-        elif self.agent.planned_charging_stop[4] == StopType.destination_overnight_no_charging.value:
+            self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
+        elif self.agent.planned_charging_stop.stop_type == StopType.destination_overnight_no_charging.value:
             self.agent.activity_goal = BETActivityGoal.parking
             self.agent.activity = BETActivity.arrived_destination
-            self.agent.pausing_goal = self.agent.pausing_regulation[5]
-        elif self.agent.planned_charging_stop[4] == StopType.destination_onroute_no_charging.value:
+            self.agent.pausing_goal = self.agent.pausing_regulation.overnight_time_break_min
+        elif self.agent.planned_charging_stop.stop_type == StopType.destination_onroute_no_charging.value:
             self.agent.activity_goal = BETActivityGoal.parking
             self.agent.activity = BETActivity.arrived_destination
-            self.agent.pausing_goal = self.agent.pausing_regulation[2]
-        elif self.agent.planned_charging_stop[4] == StopType.nostop.value:
+            self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
+        elif self.agent.planned_charging_stop.stop_type == StopType.nostop.value:
             self.agent.activity_goal = BETActivityGoal.driving
             self.agent.activity = BETActivity.arrived_destination
         else:
@@ -123,9 +123,9 @@ class BETMovementAccelerationModel(BaseMovement):
                 seg_vel *= self.agent.delay_factor
 
             # Check if planned charging station is on this segment 
-            if self.agent.planned_charging_stop[1] in [cpo_info[0] for cpo_info in seg[8]]:
+            if self.agent.planned_charging_stop.cpo_id in [cpo_info[0] for cpo_info in seg[8]]:
                 cpo_segment_proportion = next(
-                    (cpo_info[5] for cpo_info in seg[8] if cpo_info[0] == self.agent.planned_charging_stop[1]),
+                    (cpo_info[5] for cpo_info in seg[8] if cpo_info[0] == self.agent.planned_charging_stop.cpo_id),
                     1.0
                 )
                 dist_station = seg[4] + (seg[5] - seg[4]) * cpo_segment_proportion
@@ -250,13 +250,13 @@ class BETMovementSimpleModel(BaseMovement):
                 self.agent.velocity *= self.agent.delay_factor
 
             # Check if planned charging station is on this segment 
-            if self.agent.planned_charging_stop[1] in [cpo_info[0] for cpo_info in seg[8]]:
+            if self.agent.planned_charging_stop.cpo_id in [cpo_info[0] for cpo_info in seg[8]]:
                 cpo_segment_proportion = next(
-                    (cpo_info[5] for cpo_info in seg[8] if cpo_info[0] == self.agent.planned_charging_stop[1]),
+                    (cpo_info[5] for cpo_info in seg[8] if cpo_info[0] == self.agent.planned_charging_stop.cpo_id),
                     1.0
                 )
                 dist_station = seg[4] + (seg[5] - seg[4]) * cpo_segment_proportion
-                # print(f"BET ID {self.agent.unique_id} with traveled distance {self.agent.traveled_distance}: Planned CPO {self.agent.planned_charging_stop[1]} at distance {dist_station} m on segment {seg_idx} and segment proportion {cpo_segment_proportion}.")
+                # print(f"BET ID {self.agent.unique_id} with traveled distance {self.agent.traveled_distance}: Planned CPO {self.agent.planned_charging_stop.cpo_id} at distance {dist_station} m on segment {seg_idx} and segment proportion {cpo_segment_proportion}.")
                 # If station is still ahead in this segment, choose it as target
                 if self.agent.traveled_distance <= dist_station:
                     dist_target = dist_station
@@ -366,13 +366,13 @@ class BETMovementBasicModel(BaseMovement):
                 self.agent.velocity *= self.agent.delay_factor
 
             # Check if planned charging station is on this segment 
-            if self.agent.planned_charging_stop[1] in [cpo_info[0] for cpo_info in seg[8]]:
+            if self.agent.planned_charging_stop.cpo_id in [cpo_info[0] for cpo_info in seg[8]]:
                 cpo_segment_proportion = next(
-                    (cpo_info[5] for cpo_info in seg[8] if cpo_info[0] == self.agent.planned_charging_stop[1]),
+                    (cpo_info[5] for cpo_info in seg[8] if cpo_info[0] == self.agent.planned_charging_stop.cpo_id),
                     1.0
                 )
                 dist_station = seg[4] + (seg[5] - seg[4]) * cpo_segment_proportion
-                # print(f"BET ID {self.agent.unique_id} with traveled distance {self.agent.traveled_distance}: Planned CPO {self.agent.planned_charging_stop[1]} at distance {dist_station} m on segment {seg_idx} and segment proportion {cpo_segment_proportion}.")
+                # print(f"BET ID {self.agent.unique_id} with traveled distance {self.agent.traveled_distance}: Planned CPO {self.agent.planned_charging_stop.cpo_id} at distance {dist_station} m on segment {seg_idx} and segment proportion {cpo_segment_proportion}.")
                 # If station is still ahead in this segment, choose it as target
                 if self.agent.traveled_distance <= dist_station:
                     dist_target = dist_station

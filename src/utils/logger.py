@@ -1,4 +1,5 @@
 import json
+import dataclasses as _dc
 import numpy as np
 from typing import Dict, Tuple
 import os
@@ -381,11 +382,13 @@ class NumpyLogger:
 
 
 def serialize_array(x):
-    """Serialize a numpy array, list, tuple, or deque to a JSON string."""
+    """Serialize a numpy array, list, tuple, deque, or dataclass to a JSON string."""
     if isinstance(x, np.ndarray):
         return json.dumps(x.tolist())
     elif isinstance(x, (list, tuple, deque)):
         return json.dumps(list(x))
+    elif _dc.is_dataclass(x) and not isinstance(x, type):
+        return json.dumps(list(_dc.astuple(x)))
     else:
         return json.dumps(x)
 
