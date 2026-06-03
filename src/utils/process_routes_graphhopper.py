@@ -82,8 +82,8 @@ def routing_with_graphhopper_batch(
         route_success = []
         
         for route_info in route_infos:
-            if route_info is None or 'error' in route_info:
-                # Route failed
+            failed = route_info is None or (isinstance(route_info, dict) and 'error' in route_info)
+            if failed:
                 route_points.append(None)
                 route_distances.append(None)
                 route_times.append(None)
@@ -91,22 +91,34 @@ def routing_with_graphhopper_batch(
                 route_segments.append(None)
                 road_environments.append(None)
                 route_success.append(False)
+            elif isinstance(route_info, list):
+                # Multiple alternatives - store one value per alternative
+                route_points.append([r.get('route_coordinates') for r in route_info])
+                route_distances.append([r.get('total_distance_m') for r in route_info])
+                route_times.append([r.get('total_time_ms') for r in route_info])
+                edge_ids.append([r.get('edge_ids') for r in route_info])
+                road_environments.append([r.get('road_environment') for r in route_info])
+                segs_per_alt = []
+                for r in route_info:
+                    segs = r.get('segments')
+                    if segs is not None:
+                        segs_per_alt.append([[seg[0], seg[1], seg[2], seg[3] / 1000] for seg in segs])
+                    else:
+                        segs_per_alt.append(None)
+                route_segments.append(segs_per_alt)
+                route_success.append(True)
             else:
-                # Route succeeded - extract data
-                route_points.append(route_info.get('route_coordinates'))    # List of [lon, lat, elevation] pairs or None if encoded
-                route_distances.append(route_info.get('total_distance_m'))  # meters
-                route_times.append(route_info.get('total_time_ms'))         # milliseconds
-                edge_ids.append(route_info.get('edge_ids'))                 # List of edge IDs
-                road_environments.append(route_info.get('road_environment')) # [[from, to, env_type], ...]
-                
-                # Convert segment times from ms to seconds
+                # Single route
+                route_points.append(route_info.get('route_coordinates'))
+                route_distances.append(route_info.get('total_distance_m'))
+                route_times.append(route_info.get('total_time_ms'))
+                edge_ids.append(route_info.get('edge_ids'))
+                road_environments.append(route_info.get('road_environment'))
                 segments = route_info.get('segments')
                 if segments is not None:
-                    segments_s = [[seg[0], seg[1], seg[2], seg[3] / 1000] for seg in segments]
-                    route_segments.append(segments_s)  # [[from, to, distance_m, time_s], ...]
+                    route_segments.append([[seg[0], seg[1], seg[2], seg[3] / 1000] for seg in segments])
                 else:
                     route_segments.append(None)
-                
                 route_success.append(True)
         
         # Add route information to batch dataframe

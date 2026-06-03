@@ -129,6 +129,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
     # GraphHopper and grid settings
     graphhopper_url = params.get("graphhopper_url", "http://localhost:8989")
     routing_profile = params.get('routing_profile', 'car')
+    multiple_route_alternatives = params.get('multiple_route_alternatives', 0)
     max_detour_time = params.get("cpo_max_detour_time", 300)  # seconds
     max_detour_time_parking_lot = params.get("parking_max_detour_time", 180)  # seconds
     enable_elevation_data = params.get('enable_elevation_data', False)
@@ -142,6 +143,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
         points_encoded=False,
         instructions=False, 
         calc_points=True,
+        alternatives=multiple_route_alternatives,
         elevation=enable_elevation_data,
         details=['distance', 'time', 'edge_id', 'road_environment'],
         timeout=50, 
@@ -254,24 +256,50 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
         # df_chunk_valid = df_chunk_valid.drop(columns=['index'])
         
         # Extract routing results
-        chunk_origin_locations = [(route[0][0], route[0][1]) for route in routes_list_chunk_valid['route_coordinates']]
-        chunk_destination_locations = [(route[-1][0], route[-1][1]) for route in routes_list_chunk_valid['route_coordinates']]
-        chunk_route_lengths_m = routes_list_chunk_valid['route_distance_m'].tolist()
+        # With multiple alternatives, route_coordinates is [[alt1_coords, alt2_coords, ...], ...]
+        # Without alternatives, route_coordinates is a flat list of coordinate points
+        is_multi_route = multiple_route_alternatives > 0
+        if is_multi_route:
+            chunk_origin_locations = [(route[0][0][0], route[0][0][1]) for route in routes_list_chunk_valid['route_coordinates']]
+            chunk_destination_locations = [(route[0][-1][0], route[0][-1][1]) for route in routes_list_chunk_valid['route_coordinates']]
+            chunk_route_lengths_m = [dists[0] for dists in routes_list_chunk_valid['route_distance_m'].tolist()]
+        else:
+            chunk_origin_locations = [(route[0][0], route[0][1]) for route in routes_list_chunk_valid['route_coordinates']]
+            chunk_destination_locations = [(route[-1][0], route[-1][1]) for route in routes_list_chunk_valid['route_coordinates']]
+            chunk_route_lengths_m = routes_list_chunk_valid['route_distance_m'].tolist()
         # chunk_route_coordinates_list = routes_list_chunk_valid['route_coordinates'].tolist()
         # Process route segments if enabled
         if bet_initialization_enable_route_processing:
-            # Pre-transform all routes to EPSG:3035 in a vectorized batch (much faster)
+            # Pre-transform all routes (and all alternatives) to EPSG:3035 in a vectorized batch
             print(f"Pre-transforming {len(routes_list_chunk_valid)} routes to EPSG:3035...")
-            route_linestrings_4326 = []
-            for coords in routes_list_chunk_valid['route_coordinates']:
-                coords_2d = [(c[0], c[1]) for c in coords]
-                route_linestrings_4326.append(LineString(coords_2d))
-            
-            # Batch transform using geopandas (vectorized)
-            gdf_routes = gpd.GeoDataFrame(geometry=route_linestrings_4326, crs="EPSG:4326").to_crs(epsg=3035)
-            routes_list_chunk_valid['route_geometry_3035'] = gdf_routes.geometry.tolist()
+            all_linestrings = []
+            truck_alt_offsets = []  # (start_idx, n_alts) per truck
+            for coords_entry in routes_list_chunk_valid['route_coordinates']:
+                alternatives = coords_entry if is_multi_route else [coords_entry]
+                truck_alt_offsets.append((len(all_linestrings), len(alternatives)))
+                for coords in alternatives:
+                    coords_2d = [(c[0], c[1]) for c in coords]
+                    all_linestrings.append(LineString(coords_2d))
+
+            # Batch transform all LineStrings at once (vectorized)
+            gdf_routes = gpd.GeoDataFrame(geometry=all_linestrings, crs="EPSG:4326").to_crs(epsg=3035)
+
+            # Assign transformed geometries back: list of geoms per truck for multi-route, single geom otherwise
+            route_geometries_3035 = []
+            for start, n_alts in truck_alt_offsets:
+                geoms = gdf_routes.geometry.iloc[start:start + n_alts].tolist()
+                route_geometries_3035.append(geoms if is_multi_route else geoms[0])
+            routes_list_chunk_valid['route_geometry_3035'] = route_geometries_3035
+
+            # Get route specific truck parameters for reachability checks
+            soc_start = df_chunk_valid['soc_initial'].tolist()
+            soc_min = df_chunk_valid['soc_min'].tolist()
+            soc_recharging_goal = params['bet_recharging_goal_soc']
+            consumption_parametrization = [(row[0] + row[1]) / 2.0 for row in df_chunk_valid['consumption_parametrization']]
+            battery_energy = df_chunk_valid['battery_energy_netto'].tolist()
+
             print(f"Processing route segments with GraphHopper using {n_workers} workers...")
-            
+
             # Prepare arguments for parallel processing: pass required objects per task (no initializer)
             process_args = [
                 (
@@ -290,7 +318,13 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
                     calculate_detour,
                     calculate_detour_parking_lots,
                     max_detour_time,
-                    max_detour_time_parking_lot
+                    max_detour_time_parking_lot,
+                    multiple_route_alternatives,
+                    soc_start,
+                    soc_min,
+                    soc_recharging_goal,
+                    consumption_parametrization,
+                    battery_energy
                 )
                 for idx in range(len(routes_list_chunk_valid))
             ]
@@ -302,7 +336,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
                     total=len(process_args),
                     desc=f"Processing routes (chunk {chunk_idx + 1}/{n_chunks})"
                 ))
-            
+
             # Sort results by index and extract processed segments
             results.sort(key=lambda x: x[0])
             chunk_route_segments = [result[1] for result in results]
@@ -441,7 +475,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
         # # df_chunk_out['soc_destination'] = [params['soc_destination']] * n_rows
         # # df_chunk_out['soh'] = [params['soh_initial']] * n_rows
         # # df_chunk_out['soc_goal'] = [params['soc_goal_charging']] * n_rows
-        # # df_chunk_out['charging_stats'] = [[preferred_charger_type, -1, -1, -1]] * n_rows
+        # # df_chunk_out['break_stats'] = [[preferred_charger_type, -1, -1, -1]] * n_rows
         # # df_chunk_out['charge_price_accept'] = [params['charge_price_accept']] * n_rows
         # # df_chunk_out['charging_break_duration_accept'] = [params['charging_break_duration_accept']] * n_rows
         # # df_chunk_out['pausing_goal'] = [params['pausing_goal']] * n_rows
@@ -656,6 +690,7 @@ def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload
         'destination_location_lat': df_valid_sampled['destination_location_lat'].astype(float).tolist(),
         'payload': df_valid_sampled['payload'].astype(float).tolist(),
         'consumption_parametrization': [[x[0] * 1000.0, x[1] * 1000.0] for x in consumption_parametrization_m],
+        'battery_energy_netto': df_valid_sampled['battery_energy_netto'].astype(float).tolist(),
         'velocity_avg': [float(x) for x in velocity_avg],
         'route_length_in_area': df_valid_sampled['route_length_in_area'].astype(float).tolist(),
         'dist_before_entry': df_valid_sampled['distance_before_area_entry'].astype(float).tolist(),
@@ -762,15 +797,17 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
 
     t_day_s = params['driving_time_max_day'] * 3600.0
     t_break_s = params['driving_time_max_without_break'] * 3600.0
+    t_overnight_s = params['overnight_time_break_min'] * 3600.0
+    t_threshold_overnight_s = params['time_threshold_overnight_break'] * 3600.0
 
     d_day = velocity * t_day_s
     d_break = velocity * t_break_s
     d_charge_init = (soc_initial - soc_min) * battery_energy / c
     d_charge_onroute = (soc_goal - soc_min) * battery_energy / c
 
-    # Strip full days from each distance
+    # Strip full days from each distance; each full day ends with an overnight rest
     n_full_days = np.floor(dist_all / d_day).astype(int)
-    time_global = n_full_days * (t_day_s + pausing_time_full)
+    time_global = n_full_days * (t_day_s + pausing_time_full + t_overnight_s)
     dist = dist_all - n_full_days * d_day
 
     n = len(dist)
@@ -813,7 +850,6 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
         soc_out[B1] = soc_initial - dist[B1] * c[B1] / battery_energy[B1]
 
     if B2.any():
-        # Replace the per-row while-loop with closed-form arithmetic
         d_lim = np.where(d_break[B2] >= d_charge_onroute[B2], d_charge_onroute[B2], d_break[B2])
         sub = dist[B2] - d_charge_init[B2]
         n_stops = (sub // d_lim).astype(int)
@@ -828,6 +864,12 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
     td_total = np.round(td_total / delta_t) * delta_t
     tt_total = np.round(tt_total / delta_t) * delta_t
     soc_out = np.clip(soc_out, 0.0, 1.0)
+
+    # When partial-day driving time is close to the daily maximum, an overnight
+    # rest is required before the vehicle can continue into the simulation area.
+    overnight_needed = nz & (td_total >= t_day_s - t_threshold_overnight_s)
+    tt_total = np.where(overnight_needed, tt_total + t_overnight_s, tt_total)
+
     time_global = time_global + tt_total
 
     return list(zip(
@@ -842,93 +884,96 @@ def _calc_pre_route_stats(df, params, consumption_parametrization_m):
 
 def process_single_route(args):
     """Process a single route with charging station mapping"""
-    transformer, transformer_reverse, idx, route, stations_np, parking_lots_np, enable_elevation_data, station_reachability_forth, station_reachability_back, parking_reachability_forth, parking_reachability_back, router, calculate_detour, calculate_detour_parking_lots, max_detour_time, max_detour_time_parking_lot = args
+    transformer, transformer_reverse, idx, route, stations_np, parking_lots_np, enable_elevation_data, station_reachability_forth, station_reachability_back, parking_reachability_forth, parking_reachability_back, router, calculate_detour, calculate_detour_parking_lots, max_detour_time, max_detour_time_parking_lot, multiple_route_alternatives, soc_initial, soc_min, soc_recharging_goal, consumption_parametrization, battery_energy = args
 
     try:
-        # route may be a pandas Series or a dict depending on how it's passed; handle both
-        if isinstance(route, dict):
-            route_dict = route
-        else:
-            try:
-                route_dict = route.to_dict()
-            except Exception:
-                route_dict = dict(route)
-        
-        # Get pre-transformed geometry if available
+        route_dict = route if isinstance(route, dict) else (route.to_dict() if hasattr(route, 'to_dict') else dict(route))
         route_geometry_3035 = route_dict.get('route_geometry_3035', None)
-        # Track timing for this route
-        # print(tick(f"Start route {idx} with {len(route_coordinates)} coordinates"))
-        # Process route segments
-        # Outout: route_segments = [seg_idx, edge_id, cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, stations]
-        route_segments = process_route_with_graphhopper(
-            transformer,
-            transformer_reverse,
-            enable_elevation_data,
-            route_coordinates=route_dict['route_coordinates'],
-            route_segments=route_dict['route_segments'],
-            road_environment=route_dict.get('road_environment'),
-            edge_ids=route_dict.get('edge_ids'),
-            route_geometry_3035=route_geometry_3035
-        )
+        is_multi_route = multiple_route_alternatives > 0
 
-        # Find charging stations along the route
-        stations_along_route = find_charging_stations_along_route(
-            route_edge_ids=route_dict.get('edge_ids'),
-            route_coordinates=route_dict['route_coordinates'],
-            stations_np=stations_np,
-            station_reachability_forth=station_reachability_forth,
-            station_reachability_back=station_reachability_back,
-            route_geometry_3035=route_geometry_3035,
-            router=router,
-            calculate_detour=calculate_detour,
-            max_detour_time=max_detour_time
-        )
+        # Build per-alternative lists; for single-route, wrap in a list for uniform handling
+        if is_multi_route:
+            n_alts = len(route_dict['route_coordinates'])
+            coords_list = route_dict['route_coordinates']
+            segs_list = route_dict['route_segments']
+            road_env_list = route_dict.get('road_environment') or [None] * n_alts
+            edge_ids_list = route_dict.get('edge_ids') or [None] * n_alts
+            geom_list = route_geometry_3035 if isinstance(route_geometry_3035, list) else [route_geometry_3035] * n_alts
+        else:
+            n_alts = 1
+            coords_list = [route_dict['route_coordinates']]
+            segs_list = [route_dict['route_segments']]
+            road_env_list = [route_dict.get('road_environment')]
+            edge_ids_list = [route_dict.get('edge_ids')]
+            geom_list = [route_geometry_3035]
 
-        # Map charging stations to route segments
-        route_segments_with_stations = map_stations_to_segments(
-            segments=route_segments,
-            stations=stations_along_route,
-            station_type=StationType.public_cpo.value
-        )
+        # Process all alternatives: compute segments and find charging stations for each
+        all_raw_segments = []
+        all_segments_with_stations = []
+        for alt_idx in range(n_alts):
+            alt_raw = process_route_with_graphhopper(
+                transformer, transformer_reverse, enable_elevation_data,
+                route_coordinates=coords_list[alt_idx],
+                route_segments=segs_list[alt_idx],
+                road_environment=road_env_list[alt_idx],
+                edge_ids=edge_ids_list[alt_idx],
+                route_geometry_3035=geom_list[alt_idx]
+            )
+            all_raw_segments.append(alt_raw)
 
-        # If selected, find parking lots along the route and map them to segments as well
+            alt_stations = find_charging_stations_along_route(
+                route_edge_ids=edge_ids_list[alt_idx],
+                route_coordinates=coords_list[alt_idx],
+                stations_np=stations_np,
+                station_reachability_forth=station_reachability_forth,
+                station_reachability_back=station_reachability_back,
+                route_geometry_3035=geom_list[alt_idx],
+                router=router,
+                calculate_detour=calculate_detour,
+                max_detour_time=max_detour_time
+            )
+            alt_with_stations = map_stations_to_segments(
+                segments=alt_raw,
+                stations=alt_stations,
+                station_type=StationType.public_cpo.value
+            )
+            all_segments_with_stations.append(alt_with_stations[0])
+
+        # Select best alternative: first where all stations are reachable, fallback to first
+        selected_idx = 0
+        if is_multi_route:
+            for alt_idx in range(n_alts):
+                if check_station_reachability_and_alternatives(
+                    all_segments_with_stations[alt_idx],
+                    soc_initial[idx], soc_min[idx], soc_recharging_goal, consumption_parametrization[idx], battery_energy[idx]
+                ):
+                    selected_idx = alt_idx
+                    break
+
+        route_segments_with_stations = all_segments_with_stations[selected_idx]
+        selected_raw_segments = all_raw_segments[selected_idx]
+
+        # Map parking lots to the selected route's raw segments
         if parking_lots_np is not None:
             parking_lots_along_route = find_charging_stations_along_route(
-                route_edge_ids=route_dict.get('edge_ids'),
-                route_coordinates=route_dict['route_coordinates'],
+                route_edge_ids=edge_ids_list[selected_idx],
+                route_coordinates=coords_list[selected_idx],
                 stations_np=parking_lots_np,
                 station_reachability_forth=parking_reachability_forth,
                 station_reachability_back=parking_reachability_back,
-                route_geometry_3035=route_geometry_3035,
+                route_geometry_3035=geom_list[selected_idx],
                 router=router,
                 calculate_detour=calculate_detour_parking_lots,
                 max_detour_time=max_detour_time_parking_lot
             )
-
             route_segments_with_parkings = map_stations_to_segments(
-                segments=route_segments,
+                segments=selected_raw_segments,
                 stations=parking_lots_along_route,
                 station_type=StationType.public_parking.value
             )
         else:
             route_segments_with_parkings = None
 
-        # Mapping charging stations to route segments
-        # print(f"Route {idx}: Mapping charging stations to route segments...")
-        # stations_list = [
-        #     [int(row['id']), float(row['lat']), float(row['lon']), float(row['dist_along_route']), 0.0, 0.0]
-        #     for _, row in stations_along_route.iterrows()
-        # ]
-        # print(tick(f"Finished charging station mapping initialization {idx}"))
-        # print(tick(f"Start charging station mapping {idx}"))
-        
-        # print(f"Route {idx}: Route segments: {route_segments_with_stations}")
-        # print(tick(f"Finished charging station mapping {idx}"))
-        # del route_coordinates
-        # del route_segments
-        # del stations_along_route
-        # gc.collect()
-        
         return (idx, route_segments_with_stations, route_segments_with_parkings)
     except Exception as e:
         print(f"Error processing route {idx}: {e}")
@@ -950,6 +995,26 @@ def process_multiday_simulation(bet_agents_path, bet_agents_output_path, number_
             writer.write_table(table)
     if writer is not None:
         writer.close()
+
+
+def check_station_reachability_and_alternatives(route_segments, soc_initial, soc_min, soc_recharging_goal, consumption_parametrization, battery_energy):
+    """Check if stations along the route are reachable within detour limits."""
+    # Use average velocity and consumption parametrization to estimate arrival SOC
+    #0=id, 1=lat, 2=lon, 3=dist_along_route, 4=time_along_route_s, 5=fraction_on_segment, 6=detour_time, 7=detour_distance, 8=type (cpo=1 or parking_lot=0)
+    # Find all charging station along the route
+    soc_running = soc_initial
+    for segment in route_segments:
+        if segment[8] and segment[8][0][8] == 1:  # If there are charging stations in this segment
+            # Take 
+            station = segment[8][0]  # Take the first station along this segment for reachability check
+            distance_to_station = station[3] + station[7]  # distance along the route to the station
+            delta_soc = distance_to_station * consumption_parametrization / battery_energy  # Estimate SOC drop to reach the station
+            arrival_soc = soc_running - delta_soc  # Estimate SOC upon arrival at the station
+            if arrival_soc < soc_min:
+                return False
+            else:
+                soc_running = soc_recharging_goal  # Assume full recharge at the station for the next segment
+    return True
 
 
 def _create_battery_profiles(params, battery_type, vehicle_voltage, battery_energy_netto, n_battery_packs):

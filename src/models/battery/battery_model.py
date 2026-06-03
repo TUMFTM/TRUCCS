@@ -18,13 +18,13 @@ class BatteryModelSimple(BatteryModelBase):
     def battery_charging(self):
         """Return the maximum charging power based on the C-rate curve for the active charger type."""
         # Use the specific charging curve, depending on if CCS or MCS is used
-        if self.agent.charging_stats[3] == ChargerType.ccs.value:
+        if self.agent.break_stats.charger_type_connected == ChargerType.ccs:
             c_rate_max = self.charging_curve_ccs(self.agent.soc)
             # vehicle_charging_power_max = vehicle.charging_power_max[0]
-        elif self.agent.charging_stats[3] == ChargerType.mcs.value:
+        elif self.agent.break_stats.charger_type_connected == ChargerType.mcs:
             # vehicle_charging_power_max = vehicle.charging_power_max[1]
             c_rate_max = self.charging_curve_mcs(self.agent.soc)
-        # elif vehicle.charging_stats[3] == 2:
+        # elif vehicle.break_stats[3] == 2:
         #     # vehicle_charging_power_max = vehicle.charging_power_max[1]
         #     c_rate_max = vehicle.charging_curve_lpc(vehicle.soc)
         
@@ -41,8 +41,8 @@ class BatteryModelBasic(BatteryModelBase):
         soc = soc_start
         total_energy = 0.0
         total_current = 0.0
-        if charger_type == ChargerType.lpc.value:
-            charger_type = ChargerType.ccs.value  # Use CCS curve for LPC chargers, as they are not supported by the battery model directly
+        if charger_type == ChargerType.lpc:
+            charger_type = ChargerType.ccs  # Use CCS curve for LPC chargers, as they are not supported by the battery model directly
 
         for _ in range(substeps):
             # Use linear interpolation to find the OCV and internal resistance at the current SOC
@@ -50,7 +50,7 @@ class BatteryModelBasic(BatteryModelBase):
             # Get the resistance for charging at the current SOC
             resistance_internal = np.interp(soc, self.agent.battery_class.resistance_internal[:, 0], self.agent.battery_class.resistance_internal[:, 1])
             # Set charging power negative for charging calculation
-            charging_power_max = -min(self.agent.vehicle_class.charging_power_max[charger_type], station_power_max) * 1000 * self.agent.vehicle_class.efficiency_charging
+            charging_power_max = -min(self.agent.vehicle_class.charging_power_max[charger_type.value], station_power_max) * 1000 * self.agent.vehicle_class.efficiency_charging
 
             discriminant = ocv**2 - 4 * charging_power_max * resistance_internal
             battery_current = (ocv - np.sqrt(discriminant)) / (2 * resistance_internal)
@@ -171,7 +171,7 @@ class BatteryModelAdvanced(BatteryModelBase):
             # Get the resistance for charging at the current SOC
             resistance_internal = np.interp(soc, self.agent.battery_class.resistance_internal[:, 0], self.agent.battery_class.resistance_internal[:, 1])
             # Set charging power negative for calculation
-            charging_power_max = -min(self.agent.vehicle_class.charging_power_max[charger_type], station_power_max) * 1000
+            charging_power_max = -min(self.agent.vehicle_class.charging_power_max[charger_type.value], station_power_max) * 1000
 
             discriminant = ocv**2 - 4 * charging_power_max * resistance_internal
             battery_current = (ocv - np.sqrt(discriminant)) / (2 * resistance_internal)
@@ -209,9 +209,9 @@ class BatteryModelAdvanced(BatteryModelBase):
         #     delta_soc = abs(battery_current * dt / (self.agent.battery_class.battery_capacity * 3600))
 
         # # # Use the specific charging curve, depending on if CCS or MCS is used
-        # # if self.agent.charging_stats[3] == ChargerType.ccs.value:
+        # # if self.agent.break_stats[3] == ChargerType.ccs.value:
         # #     c_rate_max = self.charging_curve_ccs(self.agent.soc)
-        # # elif self.agent.charging_stats[3] == ChargerType.mcs.value:
+        # # elif self.agent.break_stats[3] == ChargerType.mcs.value:
         # #     c_rate_max = self.charging_curve_mcs(self.agent.soc)
         
         # # # TODO: R_int correct berechnen
@@ -276,7 +276,7 @@ class BatteryModelAdvanced(BatteryModelBase):
             power_available = power_req_total
             
             # print(f": Requested power: {power_req_total:.2f} W, OCV: {ocv:.2f} V, Internal Resistance: {resistance_internal:.4f} Ohm")
-        # charging_power_max = min(self.agent.vehicle_class.charging_power_max[self.agent.charging_stats[3]], station_power_max)
+        # charging_power_max = min(self.agent.vehicle_class.charging_power_max[self.agent.break_stats[3]], station_power_max)
         battery_current = (ocv - np.sqrt(discriminant)) / (2 * resistance_internal)
 
         c_rate = abs(battery_current / self.agent.battery_class.battery_capacity)  # Use the real battery capacity for C-rate calculation

@@ -10,6 +10,7 @@ class GraphHopperRouter:
         points_encoded: bool = True,
         instructions: bool = False,
         calc_points: bool = True,
+        alternative_route: int = 0,
         elevation: bool = False,
         details: List[str] = None,
         timeout: int = 30,
@@ -24,6 +25,7 @@ class GraphHopperRouter:
         self.points_encoded = points_encoded
         self.instructions = instructions
         self.calc_points = calc_points
+        self.alternative_route = alternative_route
         self.elevation = elevation
         self.details = [] if details is None else details
         self.timeout = timeout
@@ -61,6 +63,10 @@ class GraphHopperRouter:
         for detail in self.details:
             params.setdefault("details", []).append(detail)
 
+        if self.alternative_route:
+            params["algorithm"] = "alternative_route"
+            params["alternative_route.max_paths"] = self.alternative_route
+
         try:
             response = self.session.get(
                 self.route_url,
@@ -68,7 +74,8 @@ class GraphHopperRouter:
                 timeout=self.timeout,
             )
             response.raise_for_status()
-            return self._parse_response(response.json())
+            paths = self._parse_response(response.json())
+            return paths if self.alternative_route else paths[0]
         except requests.exceptions.HTTPError as e:
             # Provide more context for routing failures
             error_msg = f"Routing failed for {origin} -> {destination}: {str(e)}"
@@ -235,47 +242,41 @@ class GraphHopperRouter:
 
 
     ## Parse GraphHopper response
-    def _parse_response(self, data: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse a raw GraphHopper JSON response into a structured route dictionary."""
-        path = data["paths"][0]
+    def _parse_response(self, data: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Parse a raw GraphHopper JSON response into a list of structured route dictionaries."""
+        results = []
 
-        total_distance_m = path["distance"]
-        total_time_ms = path["time"]
+        for path in data["paths"]:
+            total_distance_m = path["distance"]
+            total_time_ms = path["time"]
 
-        # ----- geometry -----
-        route_coordinates = None
-        if not self.points_encoded:
-            route_coordinates = path["points"]["coordinates"]  # [[lat, lon, elevation], ...]
+            route_coordinates = None
+            if not self.points_encoded:
+                route_coordinates = path["points"]["coordinates"]
 
-        # ----- segment details -----
-        # Combine distance and time into single array: [[from_idx, to_idx, distance_m, time_ms], ...]
-        details = path.get("details", {})
-        dist_details = details.get("distance", [])
-        time_details = details.get("time", [])
-        edge_id_details = details.get("edge_id", [])
-        road_environment = details.get("road_environment", [])
-        
-        # Merge distance and time details
-        segments = []
-        for i in range(len(dist_details)):
-            if i < len(time_details):
-                # Both distance and time available: [from, to, distance_m, time_ms]
-                segments.append([dist_details[i][0], dist_details[i][1], dist_details[i][2], time_details[i][2]])
-            else:
-                # Only distance available: [from, to, distance_m, None]
-                segments.append([dist_details[i][0], dist_details[i][1], dist_details[i][2], None])
-        
-        # Extract edge IDs from details (format: [[from_idx, to_idx, edge_id], ...])
-        edge_ids = [detail[2] for detail in edge_id_details] if edge_id_details else []
+            details = path.get("details", {})
+            dist_details = details.get("distance", [])
+            time_details = details.get("time", [])
+            edge_id_details = details.get("edge_id", [])
+            road_environment = details.get("road_environment", [])
 
-        # Keep road environment details with full structure [[from_idx, to_idx, env_type], ...]
-        road_environment_details = road_environment if road_environment else []
+            segments = []
+            for i in range(len(dist_details)):
+                if i < len(time_details):
+                    segments.append([dist_details[i][0], dist_details[i][1], dist_details[i][2], time_details[i][2]])
+                else:
+                    segments.append([dist_details[i][0], dist_details[i][1], dist_details[i][2], None])
 
-        return {
-            "total_distance_m": total_distance_m,
-            "total_time_ms": total_time_ms,
-            "route_coordinates": route_coordinates,  # full route geometry
-            "segments": segments,  # [[from, to, distance_m, time_ms], ...]
-            "edge_ids": edge_ids,  # [edge_id1, edge_id2, ...]
-            "road_environment": road_environment_details  # [[from, to, env_type], ...]
-        }
+            edge_ids = [detail[2] for detail in edge_id_details] if edge_id_details else []
+            road_environment_details = road_environment if road_environment else []
+
+            results.append({
+                "total_distance_m": total_distance_m,
+                "total_time_ms": total_time_ms,
+                "route_coordinates": route_coordinates,
+                "segments": segments,
+                "edge_ids": edge_ids,
+                "road_environment": road_environment_details,
+            })
+
+        return results

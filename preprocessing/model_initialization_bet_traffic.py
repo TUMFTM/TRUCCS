@@ -250,6 +250,9 @@ def _process_single_route(i, params, route_info, df, area_poly, area_boundary, t
     entry_coord, exit_coord = None, None
     dist_inbetween, dist_before_entry, dist_after_exit = 0.0, 0.0, 0.0
 
+    offset_before_entry_m = params.get('boundary_offset_before_entry_m', 0.0)
+    offset_after_exit_m   = params.get('boundary_offset_after_exit_m',  0.0)
+
     # Use iloc for positional access since iterating by position
     if area_poly.contains(origin_point) and area_poly.contains(destination_point):
         dist_inbetween = route_line.length
@@ -264,28 +267,32 @@ def _process_single_route(i, params, route_info, df, area_poly, area_boundary, t
                 # Case 1: Origin inside, Destination outside
                 origin_x, origin_y = transformer.transform(df.iloc[i]['origin_location_lon'], df.iloc[i]['origin_location_lat'])
                 entry_coord = (origin_x, origin_y)  # in 3035
-                exit_coord = sorted_points[-1].coords[0]  # already in 3035
-                exit_proj_dist = route_line.project(Point(exit_coord))
                 entry_proj_dist = route_line.project(Point(entry_coord))
+                boundary_exit_dist = route_line.project(sorted_points[-1])
+                exit_proj_dist = min(route_line.length, boundary_exit_dist + offset_after_exit_m)
+                exit_coord = route_line.interpolate(exit_proj_dist).coords[0]  # in 3035
                 dist_after_exit = substring(route_line, exit_proj_dist, route_line.length).length
                 dist_inbetween = substring(route_line, entry_proj_dist, exit_proj_dist).length
 
             elif area_poly.contains(destination_point) and not area_poly.contains(origin_point):
                 # Case 2: Origin outside, Destination inside
-                entry_coord = sorted_points[0].coords[0]  # already in 3035
+                boundary_entry_dist = route_line.project(sorted_points[0])
+                entry_proj_dist = max(0.0, boundary_entry_dist - offset_before_entry_m)
+                entry_coord = route_line.interpolate(entry_proj_dist).coords[0]  # in 3035
                 dest_x, dest_y = transformer.transform(df.iloc[i]['destination_location_lon'], df.iloc[i]['destination_location_lat'])
                 exit_coord = (dest_x, dest_y)  # in 3035
-                entry_proj_dist = route_line.project(Point(entry_coord))
                 exit_proj_dist = route_line.project(Point(exit_coord))
                 dist_before_entry = substring(route_line, 0, entry_proj_dist).length
                 dist_inbetween = substring(route_line, entry_proj_dist, exit_proj_dist).length
 
             elif not area_poly.contains(origin_point) and not area_poly.contains(destination_point):
                 # Case 3: Both outside
-                entry_coord = sorted_points[0].coords[0]  # already in 3035
-                exit_coord = sorted_points[-1].coords[0]  # already in 3035
-                entry_proj_dist = route_line.project(Point(entry_coord))
-                exit_proj_dist = route_line.project(Point(exit_coord))
+                boundary_entry_dist = route_line.project(sorted_points[0])
+                entry_proj_dist = max(0.0, boundary_entry_dist - offset_before_entry_m)
+                entry_coord = route_line.interpolate(entry_proj_dist).coords[0]  # in 3035
+                boundary_exit_dist = route_line.project(sorted_points[-1])
+                exit_proj_dist = min(route_line.length, boundary_exit_dist + offset_after_exit_m)
+                exit_coord = route_line.interpolate(exit_proj_dist).coords[0]  # in 3035
                 dist_before_entry = substring(route_line, 0, entry_proj_dist).length
                 dist_after_exit = substring(route_line, exit_proj_dist, route_line.length).length
                 dist_inbetween = substring(route_line, entry_proj_dist, exit_proj_dist).length

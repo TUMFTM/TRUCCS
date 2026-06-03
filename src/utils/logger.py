@@ -4,6 +4,7 @@ import numpy as np
 from typing import Dict, Tuple
 import os
 from collections import deque
+from enum import Enum
 
 
 class NumpyLogger:
@@ -287,8 +288,8 @@ class NumpyLogger:
 #                         # 'soh': 'soh',
 #                         # 'soc_goal': 'soc_goal',
 
-#                         # 'charging_stats': 'charging_stats',
-#                         'charging_stats': lambda agent: agent.charging_stats.copy() if isinstance(agent.charging_stats, np.ndarray) else list(agent.charging_stats) if isinstance(agent.charging_stats, (list, tuple)) else agent.charging_stats,
+#                         # 'break_stats': 'break_stats',
+#                         'break_stats': lambda agent: agent.break_stats.copy() if isinstance(agent.break_stats, np.ndarray) else list(agent.break_stats) if isinstance(agent.break_stats, (list, tuple)) else agent.break_stats,
                         
 #                         # 'charge_price_accept': 'charge_price_accept',
 #                         # 'charging_break_duration_accept': 'charging_break_duration_accept',
@@ -355,7 +356,7 @@ class NumpyLogger:
 #                         'soc_destination': 'soc_destination',
 #                         'soh': 'soh',
 #                         'soc_goal_charging': 'soc_goal_charging',
-#                         'charging_stats': 'charging_stats',
+#                         'break_stats': 'break_stats',
 #                         'charge_price_accept': 'charge_price_accept',
 #                         'charging_break_duration_accept': 'charging_break_duration_accept',
 #                         'pausing_goal': 'pausing_goal',
@@ -381,16 +382,26 @@ class NumpyLogger:
 #     return bet_state_reporter, cpo_state_reporter   #, state_reporter
 
 
+class _EnumEncoder(json.JSONEncoder):
+    def default(self, obj):
+        if isinstance(obj, Enum):
+            return obj.value
+        if isinstance(obj, np.integer):
+            return int(obj)
+        if isinstance(obj, np.floating):
+            return float(obj)
+        return super().default(obj)
+
 def serialize_array(x):
     """Serialize a numpy array, list, tuple, deque, or dataclass to a JSON string."""
     if isinstance(x, np.ndarray):
         return json.dumps(x.tolist())
     elif isinstance(x, (list, tuple, deque)):
-        return json.dumps(list(x))
+        return json.dumps(list(x), cls=_EnumEncoder)
     elif _dc.is_dataclass(x) and not isinstance(x, type):
-        return json.dumps(list(_dc.astuple(x)))
+        return json.dumps(list(_dc.astuple(x)), cls=_EnumEncoder)
     else:
-        return json.dumps(x)
+        return json.dumps(x, cls=_EnumEncoder)
 
 def create_property_log_reporters():
     """Return reporter dicts that extract static CPO and BET property values for the property log."""
@@ -502,19 +513,19 @@ def create_state_log_reporters():
         'route_state': lambda agent: serialize_array(agent.route_state),
         'traveled_distance': 'traveled_distance',
         'distance_to_destination': 'distance_to_destination',
-        'time_driving_station': 'time_driving_station',
-        'total_day_driving_time': 'total_day_driving_time',
-        'time_driving': 'time_driving',
-        'time_to_goal': 'time_to_goal',
-        'time_parking': 'time_parking',
-        'time_charging': 'time_charging',
-        'time_queueing': 'time_queueing',
-        'time_resting': 'time_resting',
-        'time_idling': 'time_idling',
+        'time_driving_station': lambda agent: agent.hos_state.time_driving_station,
+        'total_day_driving_time': lambda agent: agent.hos_state.time_driving_total,
+        'time_driving': lambda agent: agent.hos_state.time_driving,
+        'time_to_goal': lambda agent: agent.hos_state.time_to_goal,
+        'time_parking': lambda agent: agent.hos_state.time_parking,
+        'time_charging': lambda agent: agent.hos_state.time_charging,
+        'time_queueing': lambda agent: agent.hos_state.time_queueing,
+        'time_resting': lambda agent: agent.hos_state.time_resting,
+        'time_idling': lambda agent: agent.hos_state.time_idling,
         'charging_power': 'charging_power',
         'velocity': 'velocity',
         'soc': 'soc',
-        'charging_stats': lambda agent: serialize_array(agent.charging_stats),
+        'break_stats': lambda agent: serialize_array(agent.break_stats),
         'planned_charging_stop': lambda agent: "" if agent.planned_charging_stop is None else serialize_array(agent.planned_charging_stop),
         'pausing_goal': 'pausing_goal',
         'delay_factor': 'delay_factor',
