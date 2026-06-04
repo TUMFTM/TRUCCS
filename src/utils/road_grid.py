@@ -29,7 +29,7 @@ def build_nuts3_road_grids(gdf_nuts_filtered, graphhopper_url, profile='car', gr
         try:
             with open(cache_file, 'rb') as f:
                 nuts3_road_grids = pickle.load(f)
-            print(f"Loaded {len(nuts3_road_grids)} NUTS3 regions from cache")
+            print(f"Loaded {len(nuts3_road_grids)} NUTS3 road grids from cache")
             return nuts3_road_grids
         except Exception as e:
             print(f"Cache load failed: {e}, rebuilding...")

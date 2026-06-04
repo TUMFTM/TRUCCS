@@ -19,7 +19,7 @@ from src.utils import utils
 
 
 """CPO"""
-# agent_id, location, network_node, site_power_max, charging_power_max, eigenverbrauchskurve, n_cp, n_queue_spots, n_parking_spots, booking_intelligence, energy_management_intelligence, behaviour_intelligence, additional_services, n_cp_available, n_queueing, n_parking, n_arrival, current_eigenconsumtion, current_charging_power, current_available_power_site, charge_points, queue_spots, parking_spots, arrived_list, total_energy_charged, charging_price, reservation_price
+# agent_id, location, network_node, site_power_max, charging_power_max, eigenverbrauchskurve, n_cp, n_queue_spots, n_parking_spots, booking_intelligence, energy_management_intelligence, behavior_intelligence, additional_services, n_cp_available, n_queueing, n_parking, n_arrival, current_eigenconsumtion, current_charging_power, current_available_power_site, charge_points, queue_spots, parking_spots, arrived_list, total_energy_charged, charging_price, reservation_price
 
 def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_area_poly, df_parking_lots=None):
     """Filter charging infrastructure to the simulation area and build the CPO agent initialisation DataFrame."""
@@ -209,7 +209,7 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
         "reservation_misuse_policy": [params["reservation_misuse_policy"]] * len(cpo_node_ids),
         "reservation_assignment_policy": [params["reservation_assignment_policy"]] * len(cpo_node_ids),
         "energy_management_intelligence": [params["energy_management_intelligence"]] * len(cpo_node_ids),
-        # 'behaviour_intelligence': [params["cpo_behaviour_intelligence"]] * len(cpo_node_ids),
+        # 'behavior_intelligence': [params["cpo_behavior_intelligence"]] * len(cpo_node_ids),
         "additional_services": [0.0] * len(cpo_node_ids),
         "free_time_before_reservation_threshold": [[params["free_time_before_reservation_threshold_ccs"], params["free_time_before_reservation_threshold_mcs"], params["free_time_before_reservation_threshold_lpc"]]] * len(cpo_node_ids),
         "time_split_reservation_schedule": [params['time_split_reservation_schedule'] * 60] * len(cpo_node_ids),  # in [seconds]

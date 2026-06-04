@@ -49,7 +49,7 @@ from src.utils.find_cpo_along_route import find_charging_stations_along_route, b
 
 
 """BET"""
-# agent_id, start_time, battery_capacity, charging_curve, charging_power_max, mass, payload_max, electric_machine_map, velocity_max, height, width, length, c_w, rolling_resistance, behaviour_intelligence, reservability, charging_contract, activity, arrival, activity_goal, start_location, goal_location, current_location, network_state, route, traveled_distance, traveled_time_since_last_stop, total_traveled_time, distance_to_goal, time_to_goal, time_parking, time_charging, time_queueing, time_pausing, charging_power, velocity, payload, eta, soc, soc_min, soh, soc_goal, charge_price_accept, charging_break_duration_accept, pausing_goal
+# agent_id, start_time, battery_capacity, charging_curve, charging_power_max, mass, payload_max, electric_machine_map, velocity_max, height, width, length, c_w, rolling_resistance, behavior_intelligence, reservability, charging_contract, activity, arrival, activity_goal, start_location, goal_location, current_location, network_state, route, traveled_distance, traveled_time_since_last_stop, total_traveled_time, distance_to_goal, time_to_goal, time_parking, time_charging, time_queueing, time_pausing, charging_power, velocity, payload, eta, soc, soc_min, soh, soc_goal, charge_price_accept, charging_break_duration_accept, pausing_goal
 
 def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastructure, df_truck_tours, df_parkings): #em_trq, em_rpm, powertrain_efficiency):
     """
@@ -125,7 +125,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
     bet_initialization_enable_route_processing = params.get('bet_initialization_enable_route_processing', True)
 
     
-    ## Generate from NUTS3 road grid sampling (original behaviour)
+    ## Generate from NUTS3 road grid sampling (original behavior)
     # GraphHopper and grid settings
     graphhopper_url = params.get("graphhopper_url", "http://localhost:8989")
     routing_profile = params.get('routing_profile', 'car')
@@ -451,7 +451,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
         # df_chunk_out['c_w'] = [truck_params['c_w']] * n_rows
         # df_chunk_out['c_rr'] = [truck_params['c_rr']] * n_rows
         # df_chunk_out['rotational_mass_factor'] = [truck_params['rotational_mass_factor']] * n_rows
-        # # df_chunk_out['behaviour_intelligence'] = [params['bet_behaviour_intelligence']] * n_rows
+        # # df_chunk_out['behavior_intelligence'] = [params['bet_behavior_intelligence']] * n_rows
         # # df_chunk_out['bet_reservation_strategy'] = [params['bet_reservation_strategy']] * n_rows
         # # df_chunk_out['reservation_policy'] = [params['reservation_policy']] * n_rows
         # # df_chunk_out['charging_contract'] = [params['charging_contract']] * n_rows

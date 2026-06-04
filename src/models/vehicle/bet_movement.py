@@ -22,128 +22,162 @@ class BaseMovement(ABC):
     def update_bet_state(self) -> None:
         """Update the agent's activity and goal state upon arrival at the planned stop."""
         if self.agent.planned_charging_stop.stop_type == StopType.charging_and_resting:
-            if self.agent.planned_charging_stop.station_type == StationType.public_cpo:
-                self.agent.activity = BETActivity.arrived_cpo
-            elif self.agent.planned_charging_stop.station_type == StationType.depot_cpo:
-                self.agent.activity = BETActivity.arrived_destination
-
             if self.agent.planned_charging_stop.break_type != BreakType.full_rest:
                 self.agent.activity_goal = BETActivityGoal.onroute_break
             else:
                 self.agent.activity_goal = BETActivityGoal.overnight_break
-
-            if self.agent.planned_charging_stop.break_type == BreakType.onroute_full_break:
-                self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
-                self.agent.soc_goal_charging = self.agent.soc_limits.soc_goal_charging_stop
-            elif self.agent.planned_charging_stop.break_type == BreakType.onroute_split_first:
-                self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_first
-                self.agent.soc_goal_charging = self.agent.soc_limits.soc_goal_charging_stop
-            elif self.agent.planned_charging_stop.break_type == BreakType.onroute_split_second:
-                self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_second
-                self.agent.soc_goal_charging = self.agent.soc_limits.soc_goal_charging_stop
-            elif self.agent.planned_charging_stop.break_type == BreakType.full_rest:
-                self.agent.pausing_goal = self.agent.pausing_regulation.rest_time_full
-                self.agent.soc_goal_charging = self.agent.soc_limits.soc_goal_charging_stop_overnight
-
-        elif self.agent.planned_charging_stop.stop_type == StopType.charging_only:
-            self.agent.activity_goal = BETActivityGoal.onroute_break
-            self.agent.pausing_goal = 0.0
             if self.agent.planned_charging_stop.station_type == StationType.public_cpo:
                 self.agent.activity = BETActivity.arrived_cpo
             elif self.agent.planned_charging_stop.station_type == StationType.depot_cpo:
                 self.agent.activity = BETActivity.arrived_destination
-        
+
+        elif self.agent.planned_charging_stop.stop_type == StopType.charging_only:
+            self.agent.activity_goal = BETActivityGoal.onroute_break
+            if self.agent.planned_charging_stop.station_type == StationType.public_cpo:
+                self.agent.activity = BETActivity.arrived_cpo
+            elif self.agent.planned_charging_stop.station_type == StationType.depot_cpo:
+                self.agent.activity = BETActivity.arrived_destination
+
         elif self.agent.planned_charging_stop.stop_type == StopType.rest_only:
             self.agent.activity_goal = BETActivityGoal.parking
             if self.agent.planned_charging_stop.station_type in [StationType.public_parking, StationType.public_cpo]:
                 self.agent.activity = BETActivity.arrived_parking
             elif self.agent.planned_charging_stop.station_type in [StationType.depot_parking, StationType.depot_cpo]:
                 self.agent.activity = BETActivity.arrived_destination
-            if self.agent.planned_charging_stop.break_type == BreakType.onroute_full_break:
-                self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
-            elif self.agent.planned_charging_stop.break_type == BreakType.onroute_split_first:
-                self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_first
-            elif self.agent.planned_charging_stop.break_type == BreakType.onroute_split_second:
-                self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_second
-            elif self.agent.planned_charging_stop.break_type == BreakType.full_rest:
-                self.agent.pausing_goal = self.agent.pausing_regulation.rest_time_full
-        
+
         elif self.agent.planned_charging_stop.stop_type == StopType.no_stop:
             # if self.agent.planned_charging_stop.station_type == StationType.exit_node:
             self.agent.activity_goal = BETActivityGoal.driving
             self.agent.activity = BETActivity.arrived_destination
+
+
+
+
+
+
+        # if self.agent.planned_charging_stop.stop_type == StopType.charging_and_resting:
+        #     if self.agent.planned_charging_stop.station_type == StationType.public_cpo:
+        #         self.agent.activity = BETActivity.arrived_cpo
+        #     elif self.agent.planned_charging_stop.station_type == StationType.depot_cpo:
+        #         self.agent.activity = BETActivity.arrived_destination
+
+        #     if self.agent.planned_charging_stop.break_type != BreakType.full_rest:
+        #         self.agent.activity_goal = BETActivityGoal.onroute_break
+        #     else:
+        #         self.agent.activity_goal = BETActivityGoal.overnight_break
+
+        #     if self.agent.planned_charging_stop.break_type == BreakType.onroute_full_break:
+        #         self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
+        #         self.agent.soc_goal_charging = self.agent.soc_limits.soc_goal_charging_stop
+        #     elif self.agent.planned_charging_stop.break_type == BreakType.onroute_split_first:
+        #         self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_first
+        #         self.agent.soc_goal_charging = self.agent.soc_limits.soc_goal_charging_stop
+        #     elif self.agent.planned_charging_stop.break_type == BreakType.onroute_split_second:
+        #         self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_second
+        #         self.agent.soc_goal_charging = self.agent.soc_limits.soc_goal_charging_stop
+        #     elif self.agent.planned_charging_stop.break_type == BreakType.full_rest:
+        #         self.agent.pausing_goal = self.agent.pausing_regulation.rest_time_full
+        #         self.agent.soc_goal_charging = self.agent.soc_limits.soc_goal_charging_stop_overnight
+
+        # elif self.agent.planned_charging_stop.stop_type == StopType.charging_only:
+        #     self.agent.activity_goal = BETActivityGoal.onroute_break
+        #     self.agent.pausing_goal = 0.0
+        #     if self.agent.planned_charging_stop.station_type == StationType.public_cpo:
+        #         self.agent.activity = BETActivity.arrived_cpo
+        #     elif self.agent.planned_charging_stop.station_type == StationType.depot_cpo:
+        #         self.agent.activity = BETActivity.arrived_destination
         
-        # if self.agent.planned_charging_stop.stop_type == StopType.onroute.value:
-        #     self.agent.activity_goal = BETActivityGoal.onroute_break
-        #     self.agent.activity = BETActivity.arrived_cpo
-        #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
-        #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
-
-        # elif self.agent.planned_charging_stop.stop_type == StopType.onroute_no_charging.value:
+        # elif self.agent.planned_charging_stop.stop_type == StopType.rest_only:
         #     self.agent.activity_goal = BETActivityGoal.parking
-        #     self.agent.activity = BETActivity.arrived_parking
-        #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
-        #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
-
-        # elif self.agent.planned_charging_stop.stop_type == StopType.onroute_split_first.value:
-        #     self.agent.activity_goal = BETActivityGoal.onroute_break
-        #     self.agent.activity = BETActivity.arrived_cpo
-        #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
-        #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_first
-
-        # elif self.agent.planned_charging_stop.stop_type == StopType.onroute_split_second.value:
-        #     self.agent.activity_goal = BETActivityGoal.onroute_break
-        #     self.agent.activity = BETActivity.arrived_cpo
-        #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
-        #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_second
-
-        # elif self.agent.planned_charging_stop.stop_type == StopType.onroute_no_charging_split_first.value:
-        #     self.agent.activity_goal = BETActivityGoal.parking
-        #     self.agent.activity = BETActivity.arrived_parking
-        #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
-        #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_first
-
-        # elif self.agent.planned_charging_stop.stop_type == StopType.onroute_no_charging_split_second.value:
-        #     self.agent.activity_goal = BETActivityGoal.parking
-        #     self.agent.activity = BETActivity.arrived_parking
-        #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
-        #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_second
+        #     if self.agent.planned_charging_stop.station_type in [StationType.public_parking, StationType.public_cpo]:
+        #         self.agent.activity = BETActivity.arrived_parking
+        #     elif self.agent.planned_charging_stop.station_type in [StationType.depot_parking, StationType.depot_cpo]:
+        #         self.agent.activity = BETActivity.arrived_destination
+        #     if self.agent.planned_charging_stop.break_type == BreakType.onroute_full_break:
+        #         self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
+        #     elif self.agent.planned_charging_stop.break_type == BreakType.onroute_split_first:
+        #         self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_first
+        #     elif self.agent.planned_charging_stop.break_type == BreakType.onroute_split_second:
+        #         self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_second
+        #     elif self.agent.planned_charging_stop.break_type == BreakType.full_rest:
+        #         self.agent.pausing_goal = self.agent.pausing_regulation.rest_time_full
         
-
-        # elif self.agent.planned_charging_stop.stop_type == StopType.overnight.value:
-        #     self.agent.activity_goal = BETActivityGoal.overnight_break
-        #     self.agent.activity = BETActivity.arrived_cpo
-        #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
-        #     self.agent.pausing_goal = self.agent.pausing_regulation.overnight_time_break_min
-        # elif self.agent.planned_charging_stop.stop_type == StopType.overnight_no_charging.value:
-        #     self.agent.activity_goal = BETActivityGoal.parking
-        #     self.agent.activity = BETActivity.arrived_parking
-        #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
-        #     self.agent.pausing_goal = self.agent.pausing_regulation.overnight_time_break_min
-        # elif self.agent.planned_charging_stop.stop_type == StopType.destination_overnight.value:
-        #     self.agent.activity_goal = BETActivityGoal.overnight_break
-        #     self.agent.activity = BETActivity.arrived_destination
-        #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
-        #     self.agent.pausing_goal = self.agent.pausing_regulation.overnight_time_break_min
-        # elif self.agent.planned_charging_stop.stop_type == StopType.destination_onroute.value:
-        #     self.agent.activity_goal = BETActivityGoal.onroute_break
-        #     self.agent.activity = BETActivity.arrived_destination
-        #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
-        # elif self.agent.planned_charging_stop.stop_type == StopType.destination_overnight_no_charging.value:
-        #     self.agent.activity_goal = BETActivityGoal.parking
-        #     self.agent.activity = BETActivity.arrived_destination
-        #     self.agent.pausing_goal = self.agent.pausing_regulation.overnight_time_break_min
-        # elif self.agent.planned_charging_stop.stop_type == StopType.destination_onroute_no_charging.value:
-        #     self.agent.activity_goal = BETActivityGoal.parking
-        #     self.agent.activity = BETActivity.arrived_destination
-        #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
-        # elif self.agent.planned_charging_stop.stop_type == StopType.nostop.value:
+        # elif self.agent.planned_charging_stop.stop_type == StopType.no_stop:
+        #     # if self.agent.planned_charging_stop.station_type == StationType.exit_node:
         #     self.agent.activity_goal = BETActivityGoal.driving
         #     self.agent.activity = BETActivity.arrived_destination
-        # else:
-        #     # No planned stop, just reaching the destination
-        #     self.agent.activity_goal = BETActivityGoal.driving
-        #     self.agent.activity = BETActivity.arrived_destination
+        
+        # # if self.agent.planned_charging_stop.stop_type == StopType.onroute.value:
+        # #     self.agent.activity_goal = BETActivityGoal.onroute_break
+        # #     self.agent.activity = BETActivity.arrived_cpo
+        # #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
+        # #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
+
+        # # elif self.agent.planned_charging_stop.stop_type == StopType.onroute_no_charging.value:
+        # #     self.agent.activity_goal = BETActivityGoal.parking
+        # #     self.agent.activity = BETActivity.arrived_parking
+        # #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
+        # #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
+
+        # # elif self.agent.planned_charging_stop.stop_type == StopType.onroute_split_first.value:
+        # #     self.agent.activity_goal = BETActivityGoal.onroute_break
+        # #     self.agent.activity = BETActivity.arrived_cpo
+        # #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
+        # #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_first
+
+        # # elif self.agent.planned_charging_stop.stop_type == StopType.onroute_split_second.value:
+        # #     self.agent.activity_goal = BETActivityGoal.onroute_break
+        # #     self.agent.activity = BETActivity.arrived_cpo
+        # #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
+        # #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_second
+
+        # # elif self.agent.planned_charging_stop.stop_type == StopType.onroute_no_charging_split_first.value:
+        # #     self.agent.activity_goal = BETActivityGoal.parking
+        # #     self.agent.activity = BETActivity.arrived_parking
+        # #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
+        # #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_first
+
+        # # elif self.agent.planned_charging_stop.stop_type == StopType.onroute_no_charging_split_second.value:
+        # #     self.agent.activity_goal = BETActivityGoal.parking
+        # #     self.agent.activity = BETActivity.arrived_parking
+        # #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
+        # #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_second
+        
+
+        # # elif self.agent.planned_charging_stop.stop_type == StopType.overnight.value:
+        # #     self.agent.activity_goal = BETActivityGoal.overnight_break
+        # #     self.agent.activity = BETActivity.arrived_cpo
+        # #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
+        # #     self.agent.pausing_goal = self.agent.pausing_regulation.overnight_time_break_min
+        # # elif self.agent.planned_charging_stop.stop_type == StopType.overnight_no_charging.value:
+        # #     self.agent.activity_goal = BETActivityGoal.parking
+        # #     self.agent.activity = BETActivity.arrived_parking
+        # #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
+        # #     self.agent.pausing_goal = self.agent.pausing_regulation.overnight_time_break_min
+        # # elif self.agent.planned_charging_stop.stop_type == StopType.destination_overnight.value:
+        # #     self.agent.activity_goal = BETActivityGoal.overnight_break
+        # #     self.agent.activity = BETActivity.arrived_destination
+        # #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
+        # #     self.agent.pausing_goal = self.agent.pausing_regulation.overnight_time_break_min
+        # # elif self.agent.planned_charging_stop.stop_type == StopType.destination_onroute.value:
+        # #     self.agent.activity_goal = BETActivityGoal.onroute_break
+        # #     self.agent.activity = BETActivity.arrived_destination
+        # #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
+        # # elif self.agent.planned_charging_stop.stop_type == StopType.destination_overnight_no_charging.value:
+        # #     self.agent.activity_goal = BETActivityGoal.parking
+        # #     self.agent.activity = BETActivity.arrived_destination
+        # #     self.agent.pausing_goal = self.agent.pausing_regulation.overnight_time_break_min
+        # # elif self.agent.planned_charging_stop.stop_type == StopType.destination_onroute_no_charging.value:
+        # #     self.agent.activity_goal = BETActivityGoal.parking
+        # #     self.agent.activity = BETActivity.arrived_destination
+        # #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
+        # # elif self.agent.planned_charging_stop.stop_type == StopType.nostop.value:
+        # #     self.agent.activity_goal = BETActivityGoal.driving
+        # #     self.agent.activity = BETActivity.arrived_destination
+        # # else:
+        # #     # No planned stop, just reaching the destination
+        # #     self.agent.activity_goal = BETActivityGoal.driving
+        # #     self.agent.activity = BETActivity.arrived_destination
         return
 
 

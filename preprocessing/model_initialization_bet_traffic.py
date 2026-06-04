@@ -18,8 +18,6 @@ import matplotlib.pyplot as plt
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-pd.set_option('future.no_silent_downcasting', True)
-
 from src.utils import utils
 from src.utils.enums import BETActivity, BETArrival, BETActivityGoal, BETDestination, BETReservationStrategy, BETIntelligence, ChargingContract, CPOBookingIntelligence, CPOEnergyManagementIntelligence, CPOIntelligence
 from src.utils.graphhopper_routing import GraphHopperRouter
@@ -57,7 +55,7 @@ def apply_world_area(df_global_population, params, transformer, transformer_reve
     # GraphHopper and grid settings
     graphhopper_url = params.get("graphhopper_url", "http://localhost:8989")
     routing_profile = params.get('routing_profile', 'car')
-    grid_size_m = params.get("road_grid_size_m", 2000)
+    grid_size_m = params.get("road_grid_size_m", 1000)
     cache_file = params.get("road_grid_cache", "data/road_network/nuts3_road_grids.pkl")
     # custom_model = params.get("graphhopper_custom_model", None)
     n_workers_routing = params.get("n_workers_routing", 10)
@@ -112,7 +110,7 @@ def apply_world_area(df_global_population, params, transformer, transformer_reve
             if col not in df_truck_traffic.columns:
                 df_truck_traffic[col] = default
 
-        # Generate from NUTS3 road grid sampling (original behaviour)
+        # Generate from NUTS3 road grid sampling (original behavior)
         nuts3_road_grids = build_nuts3_road_grids(
             gdf_nuts_filtered, graphhopper_url, profile=routing_profile, grid_size_m=grid_size_m,
             cache_file=cache_file, n_workers=n_workers_routing,
@@ -559,16 +557,17 @@ def get_input_files(params):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog='Model Initialization', description="Creates lists and preliminary files for the agent simulation.")
-    parser.add_argument("--config", required=True)
+    parser.add_argument("--config", required=True, help="Path to the YAML configuration file.")
+    # parser.add_argument("--vehicle_profile", required=True, nargs="+", choices=["man_etgx", "daimler_eactros", "volvo_fhelectric", "scania_45r"], help="One or more truck profiles to use.")
     args = parser.parse_args()
 
     # with open("configs/model_parameters.yaml", 'r') as file:
     with open(args.config, 'r') as file:
         params = yaml.safe_load(file)
-    with open(params["truck_params"], 'r') as truck_file:
-        truck_params = yaml.safe_load(truck_file)
-    with open(params["battery_properties"], 'r') as battery_file:
-        battery_params = yaml.safe_load(battery_file)   
+    # with open(params["truck_params"], 'r') as truck_file:
+    #     truck_params = yaml.safe_load(truck_file)
+    # with open(params["battery_properties"], 'r') as battery_file:
+    #     battery_params = yaml.safe_load(battery_file)   
     transformer = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True)
     transformer_reverse = Transformer.from_crs("EPSG:3035", "EPSG:4326", always_xy=True)
 
