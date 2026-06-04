@@ -52,6 +52,12 @@ def apply_world_area(df_global_population, params, transformer, transformer_reve
     available_cols = base_cols + [c for c in optional_route_cols if c in df.columns]
     df_truck_traffic = df[available_cols].copy()
 
+    # Coerce numeric route columns to float — input CSV may contain strings like "[]"
+    # from a previous partial/buggy run, which would otherwise corrupt arithmetic later.
+    for _col in ['distance_before_area_entry', 'distance_after_area_exit', 'route_length_in_area']:
+        if _col in df_truck_traffic.columns:
+            df_truck_traffic[_col] = pd.to_numeric(df_truck_traffic[_col], errors='coerce')
+
     # GraphHopper and grid settings
     graphhopper_url = params.get("graphhopper_url", "http://localhost:8989")
     routing_profile = params.get('routing_profile', 'car')
@@ -436,15 +442,17 @@ def process_routes_with_graphhopper(params, df, area_poly, area_boundary, transf
         
         # Add original distances to computed distances where original exists
         if preserved_before is not None:
+            preserved_before = pd.to_numeric(preserved_before, errors='coerce')
             has_original = preserved_before.notna()
             batch_df.loc[has_original, 'distance_before_area_entry'] = (
-                preserved_before[has_original] + batch_df.loc[has_original, 'distance_before_area_entry'].fillna(0)
+                preserved_before[has_original] + pd.to_numeric(batch_df.loc[has_original, 'distance_before_area_entry'], errors='coerce').fillna(0)
             )
-        
+
         if preserved_after is not None:
+            preserved_after = pd.to_numeric(preserved_after, errors='coerce')
             has_original = preserved_after.notna()
             batch_df.loc[has_original, 'distance_after_area_exit'] = (
-                preserved_after[has_original] + batch_df.loc[has_original, 'distance_after_area_exit'].fillna(0)
+                preserved_after[has_original] + pd.to_numeric(batch_df.loc[has_original, 'distance_after_area_exit'], errors='coerce').fillna(0)
             )
         
         # Update passes_simarea boolean
