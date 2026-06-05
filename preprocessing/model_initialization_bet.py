@@ -251,8 +251,9 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
         df_chunk_valid = df_chunk[routable_mask].reset_index(drop=False)
         routes_list_chunk_valid = routes_list_chunk[routable_mask].reset_index(drop=True)
 
-        # Store original indices for later filtering
-        valid_tour_indices.extend(df_chunk_valid['index'].tolist())
+        # Store original indices for later filtering (convert chunk-relative to global)
+        global_indices = (df_chunk_valid['index'] + start_idx).tolist()
+        valid_tour_indices.extend(global_indices)
         # df_chunk_valid = df_chunk_valid.drop(columns=['index'])
         
         # Extract routing results
@@ -343,7 +344,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
         else:
             chunk_route_segments = [routes_list_chunk_valid.at[idx, 'route_segments'] for idx in range(len(routes_list_chunk_valid))]
         # Save minimal chunk results to disk (origin/destination coords, route length, route segments)
-        chunk_orig_indices = df_chunk_valid['index'].tolist()
+        chunk_orig_indices = global_indices
         chunk_df = pd.DataFrame({
             'orig_index': chunk_orig_indices,
             'origin_lon': [c[0] for c in chunk_origin_locations],
@@ -366,7 +367,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
     # Filter df_truck_tours to only valid (routable) tours
     df_truck_tours = df_truck_tours.loc[valid_tour_indices].reset_index(drop=True)
     number_bet = len(df_truck_tours)
-    print(f"\nCompleted processing all chunks. Total valid tours: {number_bet}")
+    print(tick(f"\nCompleted processing all chunks. Total valid tours: {number_bet}"))
 
     # Build final df_bet_agents by streaming chunk files and writing to Parquet
     output_file = params.get('bet_list', 'data/initialization/bet_list.parquet')
@@ -1262,24 +1263,24 @@ if __name__ == "__main__":
     transformer_reverse = Transformer.from_crs("EPSG:3035", "EPSG:4326", always_xy=True)
 
     # Get the input files and convert them to metric european crs EPSG:3035
-    print("Loading input files...")
+    print(tick("Loading input files..."))
     df_charging_infrastructure, gdf_sim_geoseries, powertrain_efficiency_map, bet_population_initialization, df_payload_distribution, df_acceleration_distribution, avg_velocity_bins, start_time_dist_df, gdf_nuts_filtered, vehicle_profiles, vehicle_profile_df, df_parkings = get_input_files(params, transformer, args.vehicle_profile)
 
-    print("Creating BETs with timetable and payload depending of demanded number of BET...")
+    print(tick("Creating BETs with timetable and payload depending of demanded number of BET..."))
     df_truck_tours_simulation = create_truck_population(vehicle_profiles, vehicle_profile_df, bet_population_initialization, df_payload_distribution, avg_velocity_bins, start_time_dist_df, params)
     df_truck_tours_simulation.to_csv(utils.find_free_filename("data/initialization/truck_tours_simarea/df_truck_tours_simulation.csv"))
 
-    print("Creating BET population...")
+    print(tick("Creating BET population..."))
     # No local graph needed - GraphHopper on workstation has full Europe OSM data
     create_bet_df(transformer, transformer_reverse, params, df_charging_infrastructure, df_truck_tours_simulation, df_parkings)
 
     # If multiday is enabled: Load the created dataframe, copy its entries for the number of simulated days and adjust start times accordingly
     if params['simulate_number_of_days'] is not None and params['simulate_number_of_days'] > 1:
-        print("Creating multiday BET population...")
+        print(tick("Creating multiday BET population..."))
         bet_agents_path = params['bet_list']
         # Add suffix to output path (_multiday):
         bet_agents_output_path = params['bet_list_next_day']    #bet_agents_path.replace(".parquet", f"_multiday.parquet")
         # bet_agents_output_path = utils.find_free_filename(params['bet_list'])
         process_multiday_simulation(bet_agents_path, bet_agents_output_path, number_of_days=params['simulate_number_of_days'])
     
-    print("Model initialization completed.")
+    print(tick("Model initialization completed."))
