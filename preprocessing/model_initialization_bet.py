@@ -143,7 +143,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
         points_encoded=False,
         instructions=False, 
         calc_points=True,
-        alternatives=multiple_route_alternatives,
+        alternative_route=multiple_route_alternatives,
         elevation=enable_elevation_data,
         details=['distance', 'time', 'edge_id', 'road_environment'],
         timeout=50, 
