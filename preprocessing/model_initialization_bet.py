@@ -1010,7 +1010,7 @@ def check_station_reachability_and_alternatives(route_segments, soc_initial, soc
             # Take 
             station = segment[8][0]  # Take the first station along this segment for reachability check
             distance_to_station = station[3] + station[7]  # distance along the route to the station including detour from highway
-            delta_soc = distance_to_station * consumption_parametrization / battery_energy  # Estimate SOC drop to reach the station, soc/km approximation through energy consumption parametrization and battery energy
+            delta_soc = distance_to_station * (consumption_parametrization / 1000) / battery_energy  # Estimate SOC drop to reach the station, soc/km approximation through energy consumption parametrization and battery energy
             arrival_soc = soc_running - delta_soc  # Estimate SOC upon arrival at the station
             if arrival_soc < soc_min:
                 return False
