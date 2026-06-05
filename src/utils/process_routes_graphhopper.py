@@ -3,7 +3,7 @@ import pandas as pd
 import math
 import numpy as np
 from tqdm import tqdm
-from shapely.geometry import LineString, Point
+from shapely.geometry import LineString
 from .graphhopper_routing import GraphHopperRouter
 from typing import List, Dict, Any
 import os

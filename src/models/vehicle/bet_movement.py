@@ -5,7 +5,7 @@ from abc import ABC, abstractmethod
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from utils.enums import ChargerType, StopType, BreakType, StationType
+from utils.enums import StopType, BreakType, StationType
 from utils.enums import BETActivity, BETActivityGoal
 
 

@@ -5,21 +5,19 @@ import math
 import yaml
 import pandas as pd
 import geopandas as gpd
-from shapely.geometry import LineString, Point, Polygon, MultiPolygon, MultiPoint
+from shapely.geometry import LineString, Point, MultiPoint
 from shapely.ops import split, linemerge, transform, substring
 from pyproj import Transformer
 import argparse
 from tqdm import tqdm
 import gc
-from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import matplotlib
 matplotlib.use("tkAgg")
 import matplotlib.pyplot as plt
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from src.utils import utils
-from src.utils.enums import BETActivity, BETArrival, BETActivityGoal, BETDestination, BETReservationStrategy, BETIntelligence, ChargingContract, CPOBookingIntelligence, CPOEnergyManagementIntelligence, CPOIntelligence
 from src.utils.graphhopper_routing import GraphHopperRouter
 from src.utils.road_grid import build_nuts3_road_grids, assign_random_coordinate
 
