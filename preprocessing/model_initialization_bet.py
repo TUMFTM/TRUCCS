@@ -294,7 +294,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
             # Get route specific truck parameters for reachability checks
             soc_start = df_chunk_valid['soc_initial'].tolist()
             soc_min = df_chunk_valid['soc_min'].tolist()
-            soc_recharging_goal = params['bet_recharging_goal_soc']
+            soc_recharging_goal = params['soc_goal_charging']
             consumption_parametrization = [(row[0] + row[1]) / 2.0 for row in df_chunk_valid['consumption_parametrization']]
             battery_energy = df_chunk_valid['battery_energy_netto'].tolist()
 
@@ -682,6 +682,7 @@ def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload
         'time_driving_initial': [int(x) for x in time_driving_before_entry],
         'time_driving_total_initial': [int(x) for x in time_driving_total_before_entry],
         'soc_initial': [float(x) for x in soc_init],
+        'soc_min': [float(params['soc_min'])] * len(df_valid_sampled),
         'origin_region': df_valid_sampled['origin_region'].tolist(),
         'destination_region': df_valid_sampled['destination_region'].tolist(),
         'origin_location_lon': df_valid_sampled['origin_location_lon'].astype(float).tolist(),
@@ -937,7 +938,7 @@ def process_single_route(args):
                 stations=alt_stations,
                 station_type=StationType.public_cpo.value
             )
-            all_segments_with_stations.append(alt_with_stations[0])
+            all_segments_with_stations.append(alt_with_stations)
 
         # Select best alternative: first where all stations are reachable, fallback to first
         selected_idx = 0
@@ -1007,8 +1008,8 @@ def check_station_reachability_and_alternatives(route_segments, soc_initial, soc
         if segment[8] and segment[8][0][8] == 1:  # If there are charging stations in this segment
             # Take 
             station = segment[8][0]  # Take the first station along this segment for reachability check
-            distance_to_station = station[3] + station[7]  # distance along the route to the station
-            delta_soc = distance_to_station * consumption_parametrization / battery_energy  # Estimate SOC drop to reach the station
+            distance_to_station = station[3] + station[7]  # distance along the route to the station including detour from highway
+            delta_soc = distance_to_station * consumption_parametrization / battery_energy  # Estimate SOC drop to reach the station, soc/km approximation through energy consumption parametrization and battery energy
             arrival_soc = soc_running - delta_soc  # Estimate SOC upon arrival at the station
             if arrival_soc < soc_min:
                 return False
