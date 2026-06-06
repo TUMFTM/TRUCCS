@@ -299,7 +299,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
             consumption_parametrization = [(row[0] + row[1]) / 2.0 for row in df_chunk_valid['consumption_parametrization']]
             battery_energy = df_chunk_valid['battery_energy_netto'].tolist()
 
-            print(f"Processing route segments with GraphHopper using {n_workers} workers...")
+            print(tick(f"Processing route segments with GraphHopper using {n_workers} workers..."))
 
             # Prepare arguments for parallel processing: pass required objects per task (no initializer)
             process_args = [
