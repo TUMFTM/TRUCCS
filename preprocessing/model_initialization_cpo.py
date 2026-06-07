@@ -70,23 +70,27 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
 
     # Take the name of the CPO from the infrastructure file, and search for it in the parking lots file to get the number of parking spots at that CPO. If no match is found, set it to the number specified in the parameters.
     if df_parking_lots is not None:
-        # Find the number of parking spots for each CPO by matching the name in the charging infrastructure with the name in the parking lots data (case-insensitive, ignoring leading/trailing whitespace). If no match is found, set it to the number specified in the parameters.
-        # Remove matched parking lots from the parking lot dataframe to avoid double counting them as separate parking lots later on.
+        # Match each CPO to a parking lot by exact station_id / parking_id comparison and remove matched
+        # lots from df_parking_lots so they are not double-counted as standalone lots later.
         parking_lookup = {
-            name.strip().lower(): spots
-            for name, spots in zip(df_parking_lots["name"], df_parking_lots["n_parking_spots"])
+            row["parking_id"]: (idx, row["n_parking_spots"])
+            for idx, row in df_parking_lots.iterrows()
         }
-        matched_names = set()
+
         n_parking_spots_list = []
+        indices_to_drop = set()
         for cpo_id in cpo_node_ids:
-            key = df_charging_infrastructure.at[cpo_id, 'name'].strip().lower()
-            n_parking_spots_list.append(parking_lookup.get(key, params["n_parking_spots"]))
-            if key in parking_lookup:
-                matched_names.add(key)
-        df_parking_lots.drop(
-            df_parking_lots[df_parking_lots["name"].str.strip().str.lower().isin(matched_names)].index,
-            inplace=True,
-        )
+            station_id = df_charging_infrastructure.at[cpo_id, 'station_id']
+            if station_id in parking_lookup:
+                idx, spots = parking_lookup[station_id]
+                n_parking_spots_list.append(spots)
+                indices_to_drop.add(idx)
+            else:
+                if df_charging_infrastructure.at[cpo_id, 'status'] == 'operating':
+                    n_parking_spots_list.append(params["n_parking_spots_operating_cpo"])
+                else:
+                    n_parking_spots_list.append(params["n_parking_spots"])
+        df_parking_lots.drop(list(indices_to_drop), inplace=True)
     else:
         n_parking_spots_list = [params["n_parking_spots"]] * len(cpo_node_ids)
 
@@ -231,20 +235,21 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
         "total_energy_charged": [0.0] * len(cpo_node_ids),
         # "charging_price": [[params['charging_price_ccs'], params['charging_price_mcs'], params['charging_price_lpc']]] * len(cpo_node_ids),
         # "reservation_price": [0.0] * len(cpo_node_ids),
+        "status": [df_charging_infrastructure.at[cpo_id, 'status'] for cpo_id in cpo_node_ids],
+        "charge_points": [df_charging_infrastructure.iloc[cpo_id][['ccs_min_400', 'mcs_min_1000', 'ccs_min_150']].tolist() for cpo_id in cpo_node_ids],
     })
 
     # df_cpo_agents.to_csv(utils.find_free_filename("data/initialization/cpo_list.csv"), index=False)
     df_cpo_agents.to_parquet(utils.find_free_filename(params['cpo_list']), index=False)
 
-    return df_cpo_agents
+    return df_cpo_agents, df_parking_lots
 
 
 def create_parking_lot_df(df_parking_lots, params, idx_min=0):
     """Create a DataFrame for parking lots that are not located at CPOs."""
-
     # If number of parking spots == 0, remove it from the dataframe
     df_parking_lots = df_parking_lots[df_parking_lots["n_parking_spots"] > 0]
-
+    
     df_parking_lot_agents = pd.DataFrame({
         "agent_id": [i + idx_min for i in range(df_parking_lots.shape[0])],      #In MESA Agent indexation starts at 1
         "location": [[float(lon), float(lat)] for lon, lat in zip(df_parking_lots["lon"], df_parking_lots["lat"])],
@@ -254,7 +259,7 @@ def create_parking_lot_df(df_parking_lots, params, idx_min=0):
     })
 
     df_parking_lot_agents.to_parquet(utils.find_free_filename(params['parking_list']), index=False)
-    print(f"Number of parking lots in the specified area: {len(df_parking_lot_agents)}")
+    
     return df_parking_lot_agents
 
 
@@ -268,11 +273,18 @@ def read_parking_lots(params, simulation_area_poly):
     )
     xml_root = tree.getroot()
 
+    XSI_TYPE = "{http://www.w3.org/2001/XMLSchema-instance}type"
     records = []
     for record in xml_root.findall(".//d2:parkingRecord", NS):
-        name_el = record.find(".//d2:parkingName/d2:values/d2:value", NS)
-        lat_el = record.find(".//d2:pointCoordinates/d2:latitude", NS)
-        lon_el = record.find(".//d2:pointCoordinates/d2:longitude", NS)
+        if record.get(XSI_TYPE) != "InterUrbanParkingSite":
+            continue
+
+        parking_id = record.get("id")
+        if parking_id is None:
+            continue
+
+        lat_el = record.find("d2:parkingLocation/d2:pointByCoordinates/d2:pointCoordinates/d2:latitude", NS)
+        lon_el = record.find("d2:parkingLocation/d2:pointByCoordinates/d2:pointCoordinates/d2:longitude", NS)
 
         if lat_el is None or lon_el is None:
             continue
@@ -281,12 +293,11 @@ def read_parking_lots(params, simulation_area_poly):
         if not simulation_area_poly.contains(Point(x, y)):
             continue
 
-        lorry_group = record.find(".//d2:groupOfParkingSpaces[@groupIndex='1']/d2:parkingSpaceBasics/d2:parkingNumberOfSpaces", NS)
+        lorry_group = record.find("d2:parkingNumberOfSpaces", NS)
         n_spots = int(lorry_group.text) if lorry_group is not None else 0
 
         records.append({
-            "id": record.get("id"),
-            "name": name_el.text if name_el is not None else "",
+            "parking_id": parking_id,
             "n_parking_spots": n_spots,
             "lon": lon,
             "lat": lat,
@@ -351,7 +362,7 @@ if __name__ == "__main__":
     df_charging_infrastructure, simulation_area_poly, df_parking_lots = get_input_files(params)
 
     print("Creating CPO population...")
-    df_cpo_agents = create_cpo_df(df_charging_infrastructure, transformer, params, simulation_area_poly, df_parking_lots)
+    df_cpo_agents, df_parking_lots = create_cpo_df(df_charging_infrastructure, transformer, params, simulation_area_poly, df_parking_lots)
 
     if params['enable_parkings'] and df_parking_lots is not None:
         print("Creating parking lot data...")
