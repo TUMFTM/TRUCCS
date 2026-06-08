@@ -541,7 +541,7 @@ def create_state_log_reporters():
         "current_charging_power": 'current_charging_power',
         "current_available_power_site": 'current_available_power_site',
         "waiting_time_approx": lambda agent: serialize_array(agent.waiting_time_approx),
-        "charge_points": lambda agent: serialize_array(agent.charge_points),
+        "charge_points": lambda agent: serialize_array([[cp.cp_id, cp.charger_type.value, cp.power_max, cp.power_is, cp.power_avg, cp.availability.value, cp.bet_unique_id, cp.time_charging, cp.reservability.value] for cp in agent.charge_points]),
         "queue_spots_ccs": lambda agent: serialize_array(list(agent.queue_spots_ccs)),
         "queue_spots_mcs": lambda agent: serialize_array(list(agent.queue_spots_mcs)),
         "queue_spots_lpc": lambda agent: serialize_array(list(agent.queue_spots_lpc)),
