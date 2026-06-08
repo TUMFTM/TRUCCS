@@ -389,7 +389,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
     time_driving_total_initial = df_truck_tours['time_driving_total_initial'].tolist()
     distance_before_entry = df_truck_tours['dist_before_entry'].tolist()
     distance_after_exit = df_truck_tours['dist_after_exit'].tolist()
-    preferred_charger_type = params['preferred_charger_type']
+    # preferred_charger_type = params['preferred_charger_type']
 
     parquet_writer = None
     first_write = True
