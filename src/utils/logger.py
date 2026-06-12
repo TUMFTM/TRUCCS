@@ -499,7 +499,12 @@ def create_property_log_reporters():
         # 'data_electric_machine_map': lambda agent: serialize_array(agent.data_electric_machine_map),
     }
 
-    return cpo_property_reporter, bet_property_reporter
+    parking_property_reporter = {
+        'position': lambda agent: serialize_array(agent.position),
+        'n_parking_spots': 'n_parking_spots',
+    }
+
+    return cpo_property_reporter, bet_property_reporter, parking_property_reporter
 
 def create_state_log_reporters():
     """Return reporter dicts that extract per-timestep BET and CPO state values for the state log."""
@@ -548,9 +553,17 @@ def create_state_log_reporters():
         "cpo_reserved_queue": lambda agent: serialize_array(list(agent.cpo_reserved_queue)) if hasattr(agent, "cpo_reserved_queue") else "",
         # "reservation_schedule": lambda agent: serialize_array(agent.reservation_system.reservation_schedule),
     }
+
+    parking_state_reporter = {
+        'parking_spots': lambda agent: serialize_array([list(agent.parking_spots)]),
+        'parking_spots_available': 'parking_spots_available',
+        'n_queueing_parking': 'n_queueing_parking',
+        'n_parking': 'n_parking',
+        'queue_spots_parking': lambda agent: serialize_array(list(agent.queue_spots_parking)),
+    }
     
-    return bet_state_reporter, cpo_state_reporter
-    
+    return bet_state_reporter, cpo_state_reporter, parking_state_reporter
+
 
 def model_log_reporter():
     """Return a reporter dict that extracts global model-level metrics for the model log."""
