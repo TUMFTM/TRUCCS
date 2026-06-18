@@ -507,8 +507,8 @@ def process_route_with_graphhopper(
 
 def map_stations_to_segments(segments, stations, station_type=StationType.public_cpo.value):
     """Map charging stations to route segments.
-    Segment format: [seg_idx, edge_id, cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, stations]
-    Indices: 0=seg_idx, 1=edge_id, 2=cum_time_in, 3=cum_time_out, 4=cum_dist_in, 5=cum_dist_out, 6=elevation_in, 7=elevation_out, 8=stations
+    Segment format: [seg_idx, edge_id, cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, no_road_driving, stations]
+    Indices: 0=seg_idx, 1=edge_id, 2=cum_time_in, 3=cum_time_out, 4=cum_dist_in, 5=cum_dist_out, 6=elevation_in, 7=elevation_out, 8=no_road_driving, 9=stations
     Station format (list): [id, lat, lon, dist_along_route, time_along_route_s, fraction_on_segment]
     Indices: 0=id, 1=lat, 2=lon, 3=dist_along_route, 4=time_along_route_s, 5=fraction_on_segment
     Parking lot format (list): [id, lat, lon, dist_along_route, time_along_route_s, fraction_on_segment, detour_time, detour_distance, type]
