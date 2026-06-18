@@ -417,9 +417,11 @@ def process_route_with_graphhopper(
 
         seg_edge_id = edge_ids[seg_idx] if edge_ids is not None and seg_idx < len(edge_ids) else None
         
+        no_road_driving = False
         # Set distance to 0.0 for ferry segments
         if is_ferry_segment(id_in, id_out):
-            distance_m = 0.0
+            # distance_m = 0.0
+            no_road_driving = True
         
         if enable_elevation_data:
             # Use LineString interpolate to find points at cumulative distances
@@ -442,8 +444,8 @@ def process_route_with_graphhopper(
             # lon_in, lat_in = transformer_reverse.transform(point_in_3035.x, point_in_3035.y)
             # lon_out, lat_out = transformer_reverse.transform(point_out_3035.x, point_out_3035.y)
         
-        # Store as list for memory efficiency: [seg_idx, edge_id, cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, stations]
-        segment_info = [seg_idx, seg_edge_id, cum_time, cum_time + time_s, cum_dist, cum_dist + distance_m, elevation_in, elevation_out, []]
+        # Store as list for memory efficiency: [seg_idx, edge_id, cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, no_road_driving, stations]
+        segment_info = [seg_idx, seg_edge_id, cum_time, cum_time + time_s, cum_dist, cum_dist + distance_m, elevation_in, elevation_out, no_road_driving, []]
         
         route_segments_info.append(segment_info)
         
@@ -552,6 +554,6 @@ def map_stations_to_segments(segments, stations, station_type=StationType.public
 
             st = [sid, lat, lon, d, time_at, frac, t_detour, d_detour, station_type]  # station info with mapping details
             # attach copied station to segment
-            seg[8].append(st)
+            seg[9].append(st)
                 
     return segments

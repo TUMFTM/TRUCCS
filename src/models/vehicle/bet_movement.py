@@ -50,135 +50,60 @@ class BaseMovement(ABC):
             self.agent.activity_goal = BETActivityGoal.driving
             self.agent.activity = BETActivity.arrived_destination
 
-
-
-
-
-
-        # if self.agent.planned_charging_stop.stop_type == StopType.charging_and_resting:
-        #     if self.agent.planned_charging_stop.station_type == StationType.public_cpo:
-        #         self.agent.activity = BETActivity.arrived_cpo
-        #     elif self.agent.planned_charging_stop.station_type == StationType.depot_cpo:
-        #         self.agent.activity = BETActivity.arrived_destination
-
-        #     if self.agent.planned_charging_stop.break_type != BreakType.full_rest:
-        #         self.agent.activity_goal = BETActivityGoal.onroute_break
-        #     else:
-        #         self.agent.activity_goal = BETActivityGoal.overnight_break
-
-        #     if self.agent.planned_charging_stop.break_type == BreakType.onroute_full_break:
-        #         self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
-        #         self.agent.soc_goal_charging = self.agent.soc_limits.soc_goal_charging_stop
-        #     elif self.agent.planned_charging_stop.break_type == BreakType.onroute_split_first:
-        #         self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_first
-        #         self.agent.soc_goal_charging = self.agent.soc_limits.soc_goal_charging_stop
-        #     elif self.agent.planned_charging_stop.break_type == BreakType.onroute_split_second:
-        #         self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_second
-        #         self.agent.soc_goal_charging = self.agent.soc_limits.soc_goal_charging_stop
-        #     elif self.agent.planned_charging_stop.break_type == BreakType.full_rest:
-        #         self.agent.pausing_goal = self.agent.pausing_regulation.rest_time_full
-        #         self.agent.soc_goal_charging = self.agent.soc_limits.soc_goal_charging_stop_overnight
-
-        # elif self.agent.planned_charging_stop.stop_type == StopType.charging_only:
-        #     self.agent.activity_goal = BETActivityGoal.onroute_break
-        #     self.agent.pausing_goal = 0.0
-        #     if self.agent.planned_charging_stop.station_type == StationType.public_cpo:
-        #         self.agent.activity = BETActivity.arrived_cpo
-        #     elif self.agent.planned_charging_stop.station_type == StationType.depot_cpo:
-        #         self.agent.activity = BETActivity.arrived_destination
-        
-        # elif self.agent.planned_charging_stop.stop_type == StopType.rest_only:
-        #     self.agent.activity_goal = BETActivityGoal.parking
-        #     if self.agent.planned_charging_stop.station_type in [StationType.public_parking, StationType.public_cpo]:
-        #         self.agent.activity = BETActivity.arrived_parking
-        #     elif self.agent.planned_charging_stop.station_type in [StationType.depot_parking, StationType.depot_cpo]:
-        #         self.agent.activity = BETActivity.arrived_destination
-        #     if self.agent.planned_charging_stop.break_type == BreakType.onroute_full_break:
-        #         self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
-        #     elif self.agent.planned_charging_stop.break_type == BreakType.onroute_split_first:
-        #         self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_first
-        #     elif self.agent.planned_charging_stop.break_type == BreakType.onroute_split_second:
-        #         self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_second
-        #     elif self.agent.planned_charging_stop.break_type == BreakType.full_rest:
-        #         self.agent.pausing_goal = self.agent.pausing_regulation.rest_time_full
-        
-        # elif self.agent.planned_charging_stop.stop_type == StopType.no_stop:
-        #     # if self.agent.planned_charging_stop.station_type == StationType.exit_node:
-        #     self.agent.activity_goal = BETActivityGoal.driving
-        #     self.agent.activity = BETActivity.arrived_destination
-        
-        # # if self.agent.planned_charging_stop.stop_type == StopType.onroute.value:
-        # #     self.agent.activity_goal = BETActivityGoal.onroute_break
-        # #     self.agent.activity = BETActivity.arrived_cpo
-        # #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
-        # #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
-
-        # # elif self.agent.planned_charging_stop.stop_type == StopType.onroute_no_charging.value:
-        # #     self.agent.activity_goal = BETActivityGoal.parking
-        # #     self.agent.activity = BETActivity.arrived_parking
-        # #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
-        # #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
-
-        # # elif self.agent.planned_charging_stop.stop_type == StopType.onroute_split_first.value:
-        # #     self.agent.activity_goal = BETActivityGoal.onroute_break
-        # #     self.agent.activity = BETActivity.arrived_cpo
-        # #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
-        # #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_first
-
-        # # elif self.agent.planned_charging_stop.stop_type == StopType.onroute_split_second.value:
-        # #     self.agent.activity_goal = BETActivityGoal.onroute_break
-        # #     self.agent.activity = BETActivity.arrived_cpo
-        # #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
-        # #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_second
-
-        # # elif self.agent.planned_charging_stop.stop_type == StopType.onroute_no_charging_split_first.value:
-        # #     self.agent.activity_goal = BETActivityGoal.parking
-        # #     self.agent.activity = BETActivity.arrived_parking
-        # #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
-        # #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_first
-
-        # # elif self.agent.planned_charging_stop.stop_type == StopType.onroute_no_charging_split_second.value:
-        # #     self.agent.activity_goal = BETActivityGoal.parking
-        # #     self.agent.activity = BETActivity.arrived_parking
-        # #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
-        # #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_split_second
-        
-
-        # # elif self.agent.planned_charging_stop.stop_type == StopType.overnight.value:
-        # #     self.agent.activity_goal = BETActivityGoal.overnight_break
-        # #     self.agent.activity = BETActivity.arrived_cpo
-        # #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
-        # #     self.agent.pausing_goal = self.agent.pausing_regulation.overnight_time_break_min
-        # # elif self.agent.planned_charging_stop.stop_type == StopType.overnight_no_charging.value:
-        # #     self.agent.activity_goal = BETActivityGoal.parking
-        # #     self.agent.activity = BETActivity.arrived_parking
-        # #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
-        # #     self.agent.pausing_goal = self.agent.pausing_regulation.overnight_time_break_min
-        # # elif self.agent.planned_charging_stop.stop_type == StopType.destination_overnight.value:
-        # #     self.agent.activity_goal = BETActivityGoal.overnight_break
-        # #     self.agent.activity = BETActivity.arrived_destination
-        # #     self.agent.preferred_charger_type = ChargerType(self.agent.planned_charging_stop.charger_type)
-        # #     self.agent.pausing_goal = self.agent.pausing_regulation.overnight_time_break_min
-        # # elif self.agent.planned_charging_stop.stop_type == StopType.destination_onroute.value:
-        # #     self.agent.activity_goal = BETActivityGoal.onroute_break
-        # #     self.agent.activity = BETActivity.arrived_destination
-        # #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
-        # # elif self.agent.planned_charging_stop.stop_type == StopType.destination_overnight_no_charging.value:
-        # #     self.agent.activity_goal = BETActivityGoal.parking
-        # #     self.agent.activity = BETActivity.arrived_destination
-        # #     self.agent.pausing_goal = self.agent.pausing_regulation.overnight_time_break_min
-        # # elif self.agent.planned_charging_stop.stop_type == StopType.destination_onroute_no_charging.value:
-        # #     self.agent.activity_goal = BETActivityGoal.parking
-        # #     self.agent.activity = BETActivity.arrived_destination
-        # #     self.agent.pausing_goal = self.agent.pausing_regulation.pausing_time_full
-        # # elif self.agent.planned_charging_stop.stop_type == StopType.nostop.value:
-        # #     self.agent.activity_goal = BETActivityGoal.driving
-        # #     self.agent.activity = BETActivity.arrived_destination
-        # # else:
-        # #     # No planned stop, just reaching the destination
-        # #     self.agent.activity_goal = BETActivityGoal.driving
-        # #     self.agent.activity = BETActivity.arrived_destination
         return
+
+    def _handle_no_road_segment(self, seg_idx: int, t_rem: float):
+        """Advance through a no-road-driving segment (e.g. ferry) using time-based progress.
+
+        time_driving, time_driving_total, traveled_distance, and soc are intentionally
+        not updated — the vehicle is a passenger on the ferry, not driving.
+        distance_to_destination is reduced proportionally to the ferry's geographic
+        distance (seg[5] - seg[4]) as time progresses.
+        route_state[4] tracks the elapsed fraction of the segment duration so progress
+        is correctly resumed across steps.
+
+        Returns (t_rem_remaining, should_break) where should_break=True means the
+        caller should break out of the while-loop, False means continue to the next segment.
+        """
+        seg = self.agent.route_segments[seg_idx]
+        ferry_duration = seg[3] - seg[2]
+        ferry_geo_dist = seg[5] - seg[4]
+
+        if ferry_duration <= 0.0:
+            # Zero-duration segment: skip instantly without consuming any time
+            self.agent.distance_to_destination -= ferry_geo_dist
+            seg_idx += 1
+            if seg_idx >= len(self.agent.route_segments):
+                self.agent.route_state[0] = seg_idx - 1
+                self.agent.route_state[4] = 1.0
+                self.update_bet_state()
+                return 0.0, True
+            self.agent.route_state[0] = seg_idx
+            self.agent.route_state[4] = 0.0
+            return t_rem, False
+
+        ferry_elapsed = self.agent.route_state[4] * ferry_duration
+        dt_ferry = min(t_rem, ferry_duration - ferry_elapsed)
+        new_elapsed = ferry_elapsed + dt_ferry
+        self.agent.route_state[4] = new_elapsed / ferry_duration
+        t_rem -= dt_ferry
+
+        if ferry_geo_dist > 0.0:
+            self.agent.distance_to_destination -= ferry_geo_dist * (dt_ferry / ferry_duration)
+
+        if (ferry_duration - new_elapsed) <= 1e-3:
+            # Ferry crossing complete — advance to the next segment
+            seg_idx += 1
+            if seg_idx >= len(self.agent.route_segments):
+                self.agent.route_state[0] = seg_idx - 1
+                self.agent.route_state[4] = 1.0
+                self.update_bet_state()
+                return 0.0, True
+            self.agent.route_state[0] = seg_idx
+            self.agent.route_state[4] = 0.0
+            return t_rem, False
+
+        return 0.0, True  # time exhausted while still on ferry
 
 
 
@@ -202,20 +127,27 @@ class BETMovementAccelerationModel(BaseMovement):
                 break
 
             seg = self.agent.route_segments[seg_idx]
+
+            if seg[8]:  # no_road_driving (ferry / sea crossing)
+                t_rem, should_break = self._handle_no_road_segment(seg_idx, t_rem)
+                if should_break:
+                    break
+                continue
+
             seg_vel = (seg[5] - seg[4]) / (seg[3] - seg[2]) if (seg[3] - seg[2]) > 0 else 0.0
             elevation_grade = np.arctan((seg[7] - seg[6]) / (seg[5] - seg[4])) if (seg[5] - seg[4]) > 0 else 0.0
 
             if self.agent.model.real_world_delay and self.agent.delay_factor is not None:
                 seg_vel *= self.agent.delay_factor
 
-            # Check if planned charging station is on this segment 
-            if self.agent.planned_charging_stop.station_id in [cpo_info[0] for cpo_info in seg[8]]:
+            # Check if planned charging station is on this segment
+            if self.agent.planned_charging_stop.station_id in [cpo_info[0] for cpo_info in seg[9]]:
                 cpo_segment_proportion = next(
-                    (cpo_info[5] for cpo_info in seg[8] if cpo_info[0] == self.agent.planned_charging_stop.station_id),
+                    (cpo_info[5] for cpo_info in seg[9] if cpo_info[0] == self.agent.planned_charging_stop.station_id),
                     1.0
                 )
                 dist_station = seg[4] + (seg[5] - seg[4]) * cpo_segment_proportion
-                
+
                 # If station is still ahead in this segment
                 if self.agent.traveled_distance < dist_station:
                     dist_target = dist_station
@@ -226,12 +158,12 @@ class BETMovementAccelerationModel(BaseMovement):
             else:
                 dist_target = seg[5]
                 has_station = False
-            
+
             # Protect against zero/near-zero remaining distance to avoid dt=0 loops and check for arrival at target
             # Handle end of route case (Destinations or Depots are treated as "Stops" at the end of the last segment)
             remaining = dist_target - self.agent.traveled_distance
-            
-            
+
+
             if seg_vel <= 0.0:
                 # print(f"BET ID {self.agent.unique_id} has zero velocity on segment {seg_idx} with target distance {dist_target} m and traveled distance {self.agent.traveled_distance} m. Advancing to next segment.")
                 seg_idx += 1
@@ -328,6 +260,13 @@ class BETMovementSimpleModel(BaseMovement):
                 break
 
             seg = self.agent.route_segments[seg_idx]
+
+            if seg[8]:  # no_road_driving (ferry / sea crossing)
+                t_rem, should_break = self._handle_no_road_segment(seg_idx, t_rem)
+                if should_break:
+                    break
+                continue
+
             self.agent.velocity = (seg[5] - seg[4]) / (seg[3] - seg[2]) if (seg[3] - seg[2]) > 0 else 0.0
             elevation_grade = np.arctan((seg[7] - seg[6]) / (seg[5] - seg[4])) if (seg[5] - seg[4]) > 0 else 0.0
             # print(f"Segment {seg_idx}: Elevation grade: {elevation_grade*100:.4f} %, Velocity: {self.agent.velocity:.2f} m/s")
@@ -335,10 +274,10 @@ class BETMovementSimpleModel(BaseMovement):
             if self.agent.model.real_world_delay and self.agent.delay_factor is not None:
                 self.agent.velocity *= self.agent.delay_factor
 
-            # Check if planned charging station is on this segment 
-            if self.agent.planned_charging_stop.station_id in [cpo_info[0] for cpo_info in seg[8]]:
+            # Check if planned charging station is on this segment
+            if self.agent.planned_charging_stop.station_id in [cpo_info[0] for cpo_info in seg[9]]:
                 cpo_segment_proportion = next(
-                    (cpo_info[5] for cpo_info in seg[8] if cpo_info[0] == self.agent.planned_charging_stop.station_id),
+                    (cpo_info[5] for cpo_info in seg[9] if cpo_info[0] == self.agent.planned_charging_stop.station_id),
                     1.0
                 )
                 dist_station = seg[4] + (seg[5] - seg[4]) * cpo_segment_proportion
@@ -446,15 +385,22 @@ class BETMovementBasicModel(BaseMovement):
                 break
 
             seg = self.agent.route_segments[seg_idx]
+
+            if seg[8]:  # no_road_driving (ferry / sea crossing)
+                t_rem, should_break = self._handle_no_road_segment(seg_idx, t_rem)
+                if should_break:
+                    break
+                continue
+
             self.agent.velocity = (seg[5] - seg[4]) / (seg[3] - seg[2]) if (seg[3] - seg[2]) > 0 else 0.0
-            
+
             if self.agent.model.real_world_delay and self.agent.delay_factor is not None:
                 self.agent.velocity *= self.agent.delay_factor
 
-            # Check if planned charging station is on this segment 
-            if self.agent.planned_charging_stop.station_id in [cpo_info[0] for cpo_info in seg[8]]:
+            # Check if planned charging station is on this segment
+            if self.agent.planned_charging_stop.station_id in [cpo_info[0] for cpo_info in seg[9]]:
                 cpo_segment_proportion = next(
-                    (cpo_info[5] for cpo_info in seg[8] if cpo_info[0] == self.agent.planned_charging_stop.station_id),
+                    (cpo_info[5] for cpo_info in seg[9] if cpo_info[0] == self.agent.planned_charging_stop.station_id),
                     1.0
                 )
                 dist_station = seg[4] + (seg[5] - seg[4]) * cpo_segment_proportion
