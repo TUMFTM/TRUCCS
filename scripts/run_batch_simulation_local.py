@@ -128,7 +128,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-config", required=True, help="Base YAML config path")
     parser.add_argument("--param-file", required=True, help="CSV or YAML with parameter sets")
-    parser.add_argument("--output-root", default="./output", help="Root output folder for runs")
+    parser.add_argument("--output-root", default="/mnt/e/codebase/bet-operation/output", help="Root output folder for runs")
     parser.add_argument("--python", default=sys.executable, help="Python executable")
     parser.add_argument("--main-script", default=str(Path(__file__).parents[1] / "src" / "main.py"), help="Path to main.py")
     parser.add_argument("--workers", type=int, default=2, help="Parallel workers (default 2)")
