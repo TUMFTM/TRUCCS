@@ -209,7 +209,6 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
         # "booking_intelligence": [CPOBookingIntelligence.booking_adhoc_only.name] * len(cpo_node_ids),
         "parking_lot_booking_intelligence": [params["parking_lot_booking_intelligence"]] * len(cpo_node_ids),
         "booking_intelligence": [params["booking_intelligence"]] * len(cpo_node_ids),
-        "reservation_strategy": [params["reservation_strategy"]] * len(cpo_node_ids),
         "reservation_misuse_policy": [params["reservation_misuse_policy"]] * len(cpo_node_ids),
         "reservation_assignment_policy": [params["reservation_assignment_policy"]] * len(cpo_node_ids),
         "energy_management_intelligence": [params["energy_management_intelligence"]] * len(cpo_node_ids),
