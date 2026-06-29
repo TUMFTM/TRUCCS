@@ -50,6 +50,7 @@ class BatteryModelBasic(BatteryModelBase):
             # Get the resistance for charging at the current SOC
             resistance_internal = np.interp(soc, self.agent.battery_class.resistance_internal[:, 0], self.agent.battery_class.resistance_internal[:, 1])
             # Set charging power negative for charging calculation
+            # 
             charging_power_max = -min(self.agent.vehicle_class.charging_power_max[charger_type.value], station_power_max) * 1000 * self.agent.vehicle_class.efficiency_charging
 
             discriminant = ocv**2 - 4 * charging_power_max * resistance_internal
