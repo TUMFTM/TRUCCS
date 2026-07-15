@@ -140,24 +140,23 @@ class BETMovementAccelerationModel(BaseMovement):
             if self.agent.model.real_world_delay and self.agent.delay_factor is not None:
                 seg_vel *= self.agent.delay_factor
 
-            # Check if planned charging station is on this segment
-            if self.agent.planned_charging_stop.station_id in [cpo_info[0] for cpo_info in seg[9]]:
-                cpo_segment_proportion = next(
-                    (cpo_info[5] for cpo_info in seg[9] if cpo_info[0] == self.agent.planned_charging_stop.station_id),
-                    1.0
-                )
-                dist_station = seg[4] + (seg[5] - seg[4]) * cpo_segment_proportion
-
-                # If station is still ahead in this segment
-                if self.agent.traveled_distance < dist_station:
-                    dist_target = dist_station
-                    has_station = True
-                else:
-                    dist_target = seg[5]
-                    has_station = False
-            else:
+            # Check if planned charging station is on this segment. The target seg_idx was
+            # already computed during planning, so compare indices (O(1)) instead of scanning
+            # seg[9] (which is empty on the vast majority of segments) on every segment visited.
+            has_station = False
+            if seg[9] and seg_idx == self.agent.planned_charging_stop.seg_idx:
+                station_id = self.agent.planned_charging_stop.station_id
+                for cpo_info in seg[9]:
+                    if cpo_info[0] == station_id:
+                        dist_station = seg[4] + (seg[5] - seg[4]) * cpo_info[5]
+                        # If station is still ahead in this segment
+                        if self.agent.traveled_distance < dist_station:
+                            dist_target = dist_station
+                            cpo_segment_proportion = cpo_info[5]
+                            has_station = True
+                        break
+            if not has_station:
                 dist_target = seg[5]
-                has_station = False
 
             # Protect against zero/near-zero remaining distance to avoid dt=0 loops and check for arrival at target
             # Handle end of route case (Destinations or Depots are treated as "Stops" at the end of the last segment)
@@ -274,25 +273,24 @@ class BETMovementSimpleModel(BaseMovement):
             if self.agent.model.real_world_delay and self.agent.delay_factor is not None:
                 self.agent.velocity *= self.agent.delay_factor
 
-            # Check if planned charging station is on this segment
-            if self.agent.planned_charging_stop.station_id in [cpo_info[0] for cpo_info in seg[9]]:
-                cpo_segment_proportion = next(
-                    (cpo_info[5] for cpo_info in seg[9] if cpo_info[0] == self.agent.planned_charging_stop.station_id),
-                    1.0
-                )
-                dist_station = seg[4] + (seg[5] - seg[4]) * cpo_segment_proportion
-                # print(f"BET ID {self.agent.unique_id} with traveled distance {self.agent.traveled_distance}: Planned CPO {self.agent.planned_charging_stop.station_id} at distance {dist_station} m on segment {seg_idx} and segment proportion {cpo_segment_proportion}.")
-                # If station is still ahead in this segment, choose it as target
-                if self.agent.traveled_distance <= dist_station:
-                    dist_target = dist_station
-                    has_station = True
-                else:
-                    dist_target = seg[5]
-                    has_station = False
-            else:
+            # Check if planned charging station is on this segment. The target seg_idx was
+            # already computed during planning, so compare indices (O(1)) instead of scanning
+            # seg[9] (which is empty on the vast majority of segments) on every segment visited.
+            has_station = False
+            if seg[9] and seg_idx == self.agent.planned_charging_stop.seg_idx:
+                station_id = self.agent.planned_charging_stop.station_id
+                for cpo_info in seg[9]:
+                    if cpo_info[0] == station_id:
+                        dist_station = seg[4] + (seg[5] - seg[4]) * cpo_info[5]
+                        # If station is still ahead in this segment, choose it as target
+                        if self.agent.traveled_distance <= dist_station:
+                            dist_target = dist_station
+                            cpo_segment_proportion = cpo_info[5]
+                            has_station = True
+                        break
+            if not has_station:
                 dist_target = seg[5]
-                has_station = False
-            
+
             # Protect against zero/near-zero remaining distance to avoid dt=0 loops and check for arrival at target
             # Handle end of route case (Destinations or Depots are treated as "Stops" at the end of the last segment)
             remaining = dist_target - self.agent.traveled_distance
@@ -397,24 +395,23 @@ class BETMovementBasicModel(BaseMovement):
             if self.agent.model.real_world_delay and self.agent.delay_factor is not None:
                 self.agent.velocity *= self.agent.delay_factor
 
-            # Check if planned charging station is on this segment
-            if self.agent.planned_charging_stop.station_id in [cpo_info[0] for cpo_info in seg[9]]:
-                cpo_segment_proportion = next(
-                    (cpo_info[5] for cpo_info in seg[9] if cpo_info[0] == self.agent.planned_charging_stop.station_id),
-                    1.0
-                )
-                dist_station = seg[4] + (seg[5] - seg[4]) * cpo_segment_proportion
-                # print(f"BET ID {self.agent.unique_id} with traveled distance {self.agent.traveled_distance}: Planned CPO {self.agent.planned_charging_stop.station_id} at distance {dist_station} m on segment {seg_idx} and segment proportion {cpo_segment_proportion}.")
-                # If station is still ahead in this segment, choose it as target
-                if self.agent.traveled_distance <= dist_station:
-                    dist_target = dist_station
-                    has_station = True
-                else:
-                    dist_target = seg[5]
-                    has_station = False
-            else:
+            # Check if planned charging station is on this segment. The target seg_idx was
+            # already computed during planning, so compare indices (O(1)) instead of scanning
+            # seg[9] (which is empty on the vast majority of segments) on every segment visited.
+            has_station = False
+            if seg[9] and seg_idx == self.agent.planned_charging_stop.seg_idx:
+                station_id = self.agent.planned_charging_stop.station_id
+                for cpo_info in seg[9]:
+                    if cpo_info[0] == station_id:
+                        dist_station = seg[4] + (seg[5] - seg[4]) * cpo_info[5]
+                        # If station is still ahead in this segment, choose it as target
+                        if self.agent.traveled_distance <= dist_station:
+                            dist_target = dist_station
+                            cpo_segment_proportion = cpo_info[5]
+                            has_station = True
+                        break
+            if not has_station:
                 dist_target = seg[5]
-                has_station = False
             
             # Protect against zero/near-zero remaining distance to avoid dt=0 loops and check for arrival at target
             # Handle end of route case (Destinations or Depots are treated as "Stops" at the end of the last segment)

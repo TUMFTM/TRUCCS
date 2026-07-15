@@ -392,6 +392,28 @@ class _EnumEncoder(json.JSONEncoder):
             return float(obj)
         return super().default(obj)
 
+
+# Cache of field names per dataclass type, used by _astuple_fast below.
+_dataclass_fields_cache: dict = {}
+
+
+def _astuple_fast(x):
+    """Flatten a flat (non-nested), slots-based dataclass into a plain tuple.
+
+    dataclasses.astuple() recursively copy.deepcopy()s every field, which is
+    unnecessary here (the result is immediately json.dumps'd, never mutated) and
+    dominates cost on hot dataclasses like BreakStats/PlannedChargingStop that are
+    serialized once per BET agent on every logged tick. Plain getattr is enough
+    since none of these dataclasses nest further dataclasses/lists/dicts.
+    """
+    cls = type(x)
+    field_names = _dataclass_fields_cache.get(cls)
+    if field_names is None:
+        field_names = tuple(f.name for f in _dc.fields(cls))
+        _dataclass_fields_cache[cls] = field_names
+    return tuple(getattr(x, name) for name in field_names)
+
+
 def serialize_array(x):
     """Serialize a numpy array, list, tuple, deque, or dataclass to a JSON string."""
     if isinstance(x, np.ndarray):
@@ -399,7 +421,7 @@ def serialize_array(x):
     elif isinstance(x, (list, tuple, deque)):
         return json.dumps(list(x), cls=_EnumEncoder)
     elif _dc.is_dataclass(x) and not isinstance(x, type):
-        return json.dumps(list(_dc.astuple(x)), cls=_EnumEncoder)
+        return json.dumps(_astuple_fast(x), cls=_EnumEncoder)
     else:
         return json.dumps(x, cls=_EnumEncoder)
 
