@@ -34,9 +34,134 @@ class BatteryModelSimple(BatteryModelBase):
 
 
 
-class BatteryModelBasic(BatteryModelBase):
+class BatteryModelOCV(BatteryModelBase):
     def battery_charging(self, station_power_max, soc_start, soc_goal, charger_type, dt, substeps):
         """Simulate CC-CV charging for one timestep and return average power, C-rate, and SOC delta."""
+        h = dt / substeps
+        soc = soc_start
+        total_energy = 0.0
+        total_current = 0.0
+        if charger_type == ChargerType.lpc:
+            charger_type = ChargerType.ccs  # Use CCS curve for LPC chargers, as they are not supported by the battery model directly
+
+        for _ in range(substeps):
+            # Use linear interpolation to find the OCV and internal resistance at the current SOC
+            ocv = np.interp(soc, self.agent.battery_class.ocv_charge[:, 0], self.agent.battery_class.ocv_charge[:, 1])
+            # Get the resistance for charging at the current SOC
+            resistance_internal = np.interp(soc, self.agent.battery_class.resistance_internal[:, 0], self.agent.battery_class.resistance_internal[:, 1])
+            # Set charging power negative for charging calculation
+            # 
+            charging_power_max = -min(self.agent.vehicle_class.charging_power_max[charger_type.value], station_power_max) * 1000 * self.agent.vehicle_class.efficiency_charging
+
+            discriminant = ocv**2 - 4 * charging_power_max * resistance_internal
+            battery_current = (ocv - np.sqrt(discriminant)) / (2 * resistance_internal)
+            pack_voltage = ocv - battery_current * resistance_internal
+
+            # Limit by pack voltage
+            if pack_voltage > self.agent.battery_class.pack_voltage_max:
+                pack_voltage = self.agent.battery_class.pack_voltage_max
+                battery_current = (ocv - pack_voltage) / resistance_internal
+                charging_power = pack_voltage * battery_current
+            else:
+                charging_power = charging_power_max
+
+            charging_power = -charging_power
+            delta_soc = -battery_current * h / (self.agent.battery_class.battery_capacity * 3600)
+
+            # Prevent overcharging
+            if (soc + delta_soc) - soc_goal > 1e-6:
+                delta_soc = soc_goal - soc
+
+            soc += delta_soc
+            total_energy += charging_power * h
+            total_current += battery_current
+
+            if soc >= soc_goal:
+                break
+        
+        avg_power = total_energy / dt
+        avg_c_rate = total_current / substeps / self.agent.battery_class.battery_capacity
+        
+        return abs(avg_power), abs(avg_c_rate), soc - soc_start
+
+
+
+    def battery_discharging(self, power_req_total=None, soc_start=None, vehicle_velocity=None, dt=None, substeps=None):
+        """Compute SOC reduction from the required power demand for one timestep using an OCV-resistance model.
+
+        Three approaches are available, selected at the movement-model level (ascending computational load):
+
+        Approach 1 – Empirical (BETMovementBasicModel):
+            Called with vehicle_velocity only. Two fixed consumption values (urban / highway)
+            selected by a 50 km/h threshold.  P = consumption_kWh_km * 3600 * v
+            Fastest; no vehicle physics parameters required beyond consumption_parametrization.
+
+        Approach 2 – Physics with elevation, no acceleration (BETMovementSimpleModel):
+            vehicle_model_dt is called with acceleration=0. It computes power_req_total from
+            F_rr + F_aero + F_gravity (road grade included) and passes it here.
+            Captures v³ aero drag and elevation changes; ignores inertial forces.
+
+        Approach 3 – Full physics (BETMovementAccelerationModel):
+            vehicle_model_dt is called with real acceleration. power_req_total includes
+            F_rr + F_aero + F_gravity + F_inertia and accounts for regenerative braking.
+            Most accurate; highest computational load.
+        """
+
+        h = dt / substeps   # in seconds
+        soc = soc_start
+        total_energy = 0.0
+        total_current = 0.0
+
+        # Approaches 2 & 3: power pre-computed by vehicle_model_dt (includes elevation;
+        # approach 3 additionally includes acceleration and regenerative braking).
+        if power_req_total is not None:
+            power_req = power_req_total
+
+        # Approach 1: empirical step function based on velocity threshold.
+        else:
+            if vehicle_velocity > 50 / 3.6:
+                consumption_kWh_km = self.agent.consumption_parametrization[1]  # highway, kWh/km
+            else:
+                consumption_kWh_km = self.agent.consumption_parametrization[0]  # urban, kWh/km
+            power_req = consumption_kWh_km * 3600 * vehicle_velocity  # in W
+
+        for _ in range(substeps):
+            ocv = np.interp(soc, self.agent.battery_class.ocv_discharge[:, 0], self.agent.battery_class.ocv_discharge[:, 1])  # in V
+            resistance_internal = np.interp(soc, self.agent.battery_class.resistance_internal[:, 0], self.agent.battery_class.resistance_internal[:, 2]) # in Ohm
+            discriminant = ocv ** 2 - 4 * power_req * resistance_internal   # in V^2
+            if discriminant < 0:
+                # Set power_req_total to the maximum possible power
+                power_req = ocv ** 2 / (4 * resistance_internal)
+                discriminant = 0.0
+                # print(f"Warning: Requested power exceeds maximum possible power. Setting to max possible: {power_req:.2f} W, OCV: {ocv:.2f} V, Internal Resistance: {resistance_internal:.4f} Ohm")
+            # else:
+            #     power_available = power_req_avg
+            #     # print(f"BET ID {self.agent.unique_id}, Substep {_}: Requested power: {power_req_avg:.2f} W, OCV: {ocv:.2f} V, Internal Resistance: {resistance_internal:.4f} Ohm")
+            
+            battery_current = (ocv - np.sqrt(discriminant)) / (2 * resistance_internal)
+            delta_soc = -battery_current * h / (self.agent.battery_class.battery_capacity * 3600)
+            # if battery_current != 0:
+            #     print(f"timestep={_*h} s, I={battery_current:.6f} A, {delta_soc:.6f} delta SOC, {power_req:.2f} W, OCV: {ocv:.2f} V, R_int: {resistance_internal:.4f} Ohm")
+            soc += delta_soc
+            total_energy += power_req * h # Convert Ws
+            total_current += battery_current
+
+            # if soc <= 0.0:
+            #     soc = 0.0
+            #     # print(f"Warning: BET ID {self.agent.unique_id} has reached 0% SOC during discharging calculation. Stopping discharge at this point.")
+            #     break
+        
+        avg_power = total_energy / dt if dt != 0.0 else 0.0  # Convert back to W
+        avg_c_rate = total_current / substeps / self.agent.battery_class.battery_capacity
+        # print(self.agent.unique_id, avg_power, avg_c_rate, soc - soc_start, total_energy)
+        return abs(avg_c_rate), abs(avg_power), soc - soc_start
+    
+
+
+class BatteryModelCRate(BatteryModelBase):
+    def battery_charging(self, station_power_max, soc_start, soc_goal, charger_type, dt, substeps):
+        """Vehicle gives maximum C-rate depending on the current SOC. Charging station power limits are taking into account via OCV (CC-CV charging) curve.
+        Charging for one timestep and return average power, C-rate, and SOC delta."""
         h = dt / substeps
         soc = soc_start
         total_energy = 0.0
