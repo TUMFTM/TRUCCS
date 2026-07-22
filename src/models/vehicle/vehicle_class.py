@@ -1,8 +1,10 @@
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from typing import Callable, Optional, Tuple
+import numpy as np
+from numpy.typing import NDArray
 
 @dataclass(frozen=False)
-class VehicleClass:    
+class VehicleClass:
     height: Optional[float] = None
     width: Optional[float] = None
     length: Optional[float] = None
@@ -32,3 +34,12 @@ class VehicleClass:
     # cccv_mcs: Optional[Tuple[float]] = None
     # cccv_lpc: Optional[Tuple[float]] = None
     acceleration_distribution: Optional[Tuple[float]] = None
+    charging_curve: Optional[Tuple[Callable[[float], float], Callable[[float], float], Callable[[float], float]]] = None  # C-rate vs. SOC, indexed by ChargerType.value (ccs, mcs, lpc)
+
+    def create_charging_curve(self, hull_soc: NDArray[np.float64], hull_c_rate: NDArray[np.float64]) -> Tuple[Callable[[float], float], Callable[[float], float], Callable[[float], float]]:
+        """Build one C-rate-vs-SOC curve per charger type, capped by the shared cell-chemistry hull curve (fastest C-rate the cell chemistry can ever accept, vs. SOC)."""
+        curves = []
+        for power_kw in self.charging_power_max:
+            target_c_rate = power_kw / self.battery_energy_netto  # kW / kWh = 1/h
+            curves.append(lambda soc, tc=target_c_rate: np.minimum(tc, np.interp(soc, hull_soc, hull_c_rate)))
+        return tuple(curves)
