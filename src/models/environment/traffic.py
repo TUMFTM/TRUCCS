@@ -116,13 +116,13 @@ class DelayModel:
         # Find which distance interval the tour length falls into.
         vehicle_route_length_km = (vehicle.distance_before_entry + vehicle.traveled_distance + vehicle.distance_to_destination + vehicle.distance_after_exit) / 1000
         mask = (
-            (self.distance_intervals[:, 0] <= vehicle_route_length_km / 1000) &
-            (self.distance_intervals[:, 1] >  vehicle_route_length_km / 1000)
+            (self.distance_intervals[:, 0] <= vehicle_route_length_km) &
+            (self.distance_intervals[:, 1] >  vehicle_route_length_km)
         )
         indices = np.where(mask)[0]
         if len(indices) == 0:
             # If distance exceeds all intervals, use the highest interval's distribution.
-            if vehicle_route_length_km / 1000 > self.distance_intervals[-1, 1]:
+            if vehicle_route_length_km > self.distance_intervals[-1, 1]:
                 indices = np.array([len(self.distance_intervals) - 1])
             else:
                 return None
