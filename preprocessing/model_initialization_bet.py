@@ -981,23 +981,6 @@ def process_single_route(args):
         return (idx, route['route_segments'])
 
 
-def process_multiday_simulation(bet_agents_path, bet_agents_output_path, number_of_days):
-    """Duplicate a single-day BET agent parquet file across multiple days by shifting start times."""
-    bet_list = pq.ParquetFile(bet_agents_path)
-    writer = None
-    for batch in bet_list.iter_batches(batch_size=100000):
-        df_batch = batch.to_pandas()
-        for day in range(1, number_of_days):
-            df_day = df_batch.copy()
-            df_day['start_time'] = pd.to_datetime(df_day['start_time']) + pd.Timedelta(days=day)
-            table = pa.Table.from_pandas(df_day)
-            if writer is None:
-                writer = pq.ParquetWriter(bet_agents_output_path, table.schema, compression='snappy')
-            writer.write_table(table)
-    if writer is not None:
-        writer.close()
-
-
 def check_station_reachability_and_alternatives(route_segments, soc_initial, soc_min, soc_recharging_goal, consumption_parametrization, battery_energy):
     """Check if stations along the route are reachable within detour limits."""
     # Use average velocity and consumption parametrization to estimate arrival SOC
@@ -1272,14 +1255,8 @@ if __name__ == "__main__":
     print(tick("Creating BET population..."))
     # No local graph needed - GraphHopper on workstation has full Europe OSM data
     create_bet_df(transformer, transformer_reverse, params, df_charging_infrastructure, df_truck_tours_simulation, df_parkings)
+    # Multi-day simulations reuse this same bet_list.parquet for every day: the simulation
+    # reloads it and shifts start_time to each day's date at runtime (see Charging_Market.step
+    # in src/main.py), so no separate per-day file needs to be pre-generated here.
 
-    # If multiday is enabled: Load the created dataframe, copy its entries for the number of simulated days and adjust start times accordingly
-    if params['simulate_number_of_days'] is not None and params['simulate_number_of_days'] > 1:
-        print(tick("Creating multiday BET population..."))
-        bet_agents_path = params['bet_list']
-        # Add suffix to output path (_multiday):
-        bet_agents_output_path = params['bet_list_next_day']    #bet_agents_path.replace(".parquet", f"_multiday.parquet")
-        # bet_agents_output_path = utils.find_free_filename(params['bet_list'])
-        process_multiday_simulation(bet_agents_path, bet_agents_output_path, number_of_days=params['simulate_number_of_days'])
-    
     print(tick("Model initialization completed."))

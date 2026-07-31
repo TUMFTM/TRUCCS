@@ -154,8 +154,6 @@ def main():
         base_cfg_data = yaml.safe_load(f)
 
     input_keys = ["cpo_list", "bet_list"]
-    if base_cfg_data.get("simulate_number_of_days", 1) > 1:
-        input_keys.append("bet_list_next_day")
 
     local_inputs = {}
     for key in input_keys:
@@ -171,11 +169,8 @@ def main():
     futures_map = {}
     with ProcessPoolExecutor(max_workers=args.workers) as ex:
         bet_list = pd.read_parquet(local_inputs["bet_list"]) if "bet_list" in local_inputs else None
-        bet_list_multiday = pd.read_parquet(local_inputs["bet_list_next_day"]) if "bet_list_next_day" in local_inputs else None
-        vehicle_profiles = bet_list["vehicle_profile"].unique() if bet_list is not None else []
-        vehicle_profiles_multiday = bet_list_multiday["vehicle_profile"].unique() if bet_list_multiday is not None else []
-        vehicle_profiles = set(vehicle_profiles) | set(vehicle_profiles_multiday)
-        del bet_list, bet_list_multiday
+        vehicle_profiles = set(bet_list["vehicle_profile"].unique()) if bet_list is not None else set()
+        del bet_list
 
         for idx, row in df.iterrows():
             run_name = str(idx)
