@@ -56,7 +56,7 @@ class BaseMovement(ABC):
         """Advance through a no-road-driving segment (e.g. ferry) using time-based progress.
 
         time_driving, time_driving_total, traveled_distance, and soc are intentionally
-        not updated — the vehicle is a passenger on the ferry, not driving.
+        not updated - the vehicle is a passenger on the ferry, not driving.
         distance_to_destination is reduced proportionally to the ferry's geographic
         distance (seg[5] - seg[4]) as time progresses.
         route_state[4] tracks the elapsed fraction of the segment duration so progress
@@ -92,7 +92,7 @@ class BaseMovement(ABC):
             self.agent.distance_to_destination -= ferry_geo_dist * (dt_ferry / ferry_duration)
 
         if (ferry_duration - new_elapsed) <= 1e-3:
-            # Ferry crossing complete — advance to the next segment
+            # Ferry crossing complete - advance to the next segment
             seg_idx += 1
             if seg_idx >= len(self.agent.route_segments):
                 self.agent.route_state[0] = seg_idx - 1
