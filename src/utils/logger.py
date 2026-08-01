@@ -6,6 +6,8 @@ import os
 from collections import deque
 from enum import Enum
 
+import mesa
+
 
 class NumpyLogger:
     """Logs arbitrary values by row in a delimited tabular format. All the rows
@@ -525,6 +527,7 @@ def create_property_log_reporters():
 
     return cpo_property_reporter, bet_property_reporter, parking_property_reporter
 
+
 def create_state_log_reporters():
     """Return reporter dicts that extract per-timestep BET and CPO state values for the state log."""
     bet_state_reporter = {
@@ -588,3 +591,31 @@ def model_log_reporter():
     """Return a reporter dict that extracts global model-level metrics for the model log."""
     model_reporter = {"bet_activity": "bet_activity"}
     return model_reporter
+
+
+class CohortFilteredDataCollector(mesa.DataCollector):
+    """DataCollector that restricts one agent type's agenttype-reporter rows to a
+    caller-supplied subset of unique_ids, instead of every currently live agent of
+    that type. Multi-day simulations keep previous days' stragglers alive alongside
+    a new day's cohort, so collecting unfiltered would record (and later discard)
+    rows for agents outside the cohort actually logged, every step, for as long as
+    the cohorts overlap."""
+
+    def __init__(self, *args, filtered_agent_type=None, cohort_ids_fn=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._filtered_agent_type = filtered_agent_type
+        self._cohort_ids_fn = cohort_ids_fn
+
+    def _record_agenttype(self, model, agent_type):
+        if agent_type is not self._filtered_agent_type:
+            return super()._record_agenttype(model, agent_type)
+
+        cohort_ids = self._cohort_ids_fn()
+        rep_funcs = self.agenttype_reporters[agent_type].values()
+
+        def get_reports(agent):
+            _prefix = (agent.model.steps, agent.unique_id)
+            return _prefix + tuple(rep(agent) for rep in rep_funcs)
+
+        agents = (a for a in model.agents_by_type[agent_type] if a.unique_id in cohort_ids)
+        return map(get_reports, agents)
