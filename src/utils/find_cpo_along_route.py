@@ -179,8 +179,8 @@ def calculate_shortest_detour(router, stations_np_update, station_reachability_f
     station_ids = stations_np_update[:, 0]
 
     if not calculate_detour:
-        detour_times = [(s_id, max_detour_time) for s_id in station_ids]
-        detour_distance = [(s_id, max_detour_time * 72 / 3.6) for s_id in station_ids]
+        detour_times = [(s_id, 0.0) for s_id in station_ids]
+        detour_distance = [(s_id, 0.0) for s_id in station_ids]
         station_origins_lon = [(s_id, float('inf')) for s_id in station_ids]
         station_origins_lat = [(s_id, float('inf')) for s_id in station_ids]
         return detour_times, detour_distance, station_origins_lon, station_origins_lat
