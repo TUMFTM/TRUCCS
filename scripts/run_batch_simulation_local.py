@@ -168,9 +168,9 @@ def main():
 
     futures_map = {}
     with ProcessPoolExecutor(max_workers=args.workers) as ex:
-        bet_list = pd.read_parquet(local_inputs["bet_list"]) if "bet_list" in local_inputs else None
-        vehicle_profiles = set(bet_list["vehicle_profile"].unique()) if bet_list is not None else set()
-        del bet_list
+        # vehicle_profile is assigned at simulation init from vehicle_profile_shares, not
+        # baked into bet_list.parquet anymore, so read the profile set from the base config.
+        vehicle_profiles = set(base_cfg_data.get("vehicle_profile_shares", {}).keys())
 
         for idx, row in df.iterrows():
             run_name = str(idx)

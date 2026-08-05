@@ -15,8 +15,6 @@ import time
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from src.models.vehicle.vehicle_class import VehicleClass
-from src.models.battery.battery_class import BatteryCellClass
 from src.utils.enums import StationType
 
 # simple tick helper to measure elapsed time between calls
@@ -365,11 +363,9 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
     orig_to_new = {orig: new for new, orig in enumerate(valid_tour_indices)}
 
     # Extract arrays/slices from filtered df_truck_tours for later use
-    vehicle_profile = df_truck_tours['vehicle_profile'].tolist()
     # battery_cell_type = df_truck_tours['battery_cell_type'].tolist()
     # vehicle_voltage = df_truck_tours['vehicle_voltage'].tolist()
     payload = df_truck_tours['payload'].astype(float).to_numpy()
-    consumption_parametrization = df_truck_tours['consumption_parametrization'].to_numpy()    # kWh/km
     velocity_avg = df_truck_tours['velocity_avg'].astype(float).to_numpy()  # m/s
     start_time = df_truck_tours['start_time'].tolist()
     distance_before_entry = df_truck_tours['dist_before_entry'].tolist()
@@ -395,7 +391,6 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
 
         df_chunk_out = pd.DataFrame({
             'agent_id': list(range(global_agent_counter, global_agent_counter + n_rows)),
-            'vehicle_profile': [vehicle_profile[pos] for pos in positions],
             # 'battery_cell_type': [battery_cell_type[pos] for pos in positions],
             # 'vehicle_voltage': [vehicle_voltage[pos] for pos in positions],
             'start_time': [start_time[pos] for pos in positions],
@@ -407,7 +402,6 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
             'distance_to_destination': cdf['route_length_m'].tolist(),
             'velocity_avg': [velocity_avg[pos] for pos in positions],
             'payload': [payload[pos] for pos in positions],
-            'consumption_parametrization': [consumption_parametrization[pos] for pos in positions]
         })
 
         # Add repeated/static fields
@@ -488,7 +482,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
     
 
 
-def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload_distribution, avg_velocity_bins, start_time_dist_df, params):
+def create_truck_population(df, df_payload_distribution, avg_velocity_bins, start_time_dist_df, params):
     """Sample and configure a BET agent population from truck traffic flows and return the initialised agent DataFrame."""
     # Filter for not empty rows and minimum route length
     # df_transport_population = df[(df['Trips'] != 0) & (df['Passes_SimArea'] == True) & ((df['Route_Length']) >= params["min_route_distance"] * 1000)].copy()
@@ -521,13 +515,6 @@ def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload
     probs = weights / weights.sum()
     sampled_indices = np.random.choice(df_transport_population_day.index, size=n_bet, replace=True, p=probs)
     df_valid_sampled = df_transport_population_day.loc[sampled_indices].reset_index(drop=True)
-
-    # Randomly assign vehicle profiles to tours
-    vehicle_profile_names = list(vehicle_profiles.keys())
-    if len(vehicle_profiles) > 1:
-        df_valid_sampled['vehicle_profile'] = np.random.choice(vehicle_profile_names, size=len(df_valid_sampled))
-    else:
-        df_valid_sampled['vehicle_profile'] = vehicle_profile_names[0]
 
     # # Use only entries with positive remaining counts to avoid negative probabilities
     # selected_indices = []
@@ -575,8 +562,6 @@ def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload
     gc.collect()
     '''
 
-    df_valid_sampled = df_valid_sampled.join(vehicle_profile_df, on="vehicle_profile")
-
     # Calculate payload distribution and select randomly from that bimodal distribution
     df_valid_sampled = _generate_payload_distribution(df_valid_sampled, df_payload_distribution, params)
 
@@ -597,33 +582,16 @@ def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload
     # plt.show()
 
 
-    # Caluclate the consumption dependency of the payload
-    # - differenmtiation between highway and urban (<50km/h). Nach Speth et al 2023: con_urban = 2/3*con_highway
-    # - linear correlation bewteen consumption and GVW nach Zähringer:
-    #       -> Highway: con_highway(GVW) = 0.371904469 kWh/km + 0.024356869*GVW
-    #       -> Urban:   con_urban(GVW) = con_highway(GVW) * 2/3 = (0.371904469 kWh/km + 0.024356869*GVW) * 2/3
-    # consumption_parametrization_m = (truck_params['consumption_parametrization'] + truck_params['consumption_dependency_payload'] * (payload_array - (truck_params['consumption_parametrization_mass'] - (truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty'])))) / 1000 # kWh/m
-    
-    # Consumption parametrization in kWh/m, depending on payload and mass
-    consumption_parametrization_highway = (df_valid_sampled['consumption_zero_mass'] + df_valid_sampled['consumption_slope_mass'] * (df_valid_sampled['payload'] + df_valid_sampled['mass_empty'])) / 1000
-    consumption_parametrization_urban = consumption_parametrization_highway * df_valid_sampled['consumption_urban_factor']
-    # consumption_parametrization_highway = (truck_params['consumption_zero_mass'] + truck_params['consumption_slope_mass'] * (payload_array + truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty'])) / 1000 # kWh/m
-    # consumption_parametrization_urban = consumption_parametrization_highway * truck_params['consumption_urban_factor']
-
-    # Build per-sample [urban, highway] consumption parametrization in kWh/m
-    # `consumption_parametrization_highway` and `consumption_parametrization_urban` are arrays
-    # (kWh/m) computed above; combine them into a list of [urban, highway] pairs
-    consumption_parametrization_m = np.column_stack((
-        consumption_parametrization_urban,
-        consumption_parametrization_highway
-    )).tolist()
-
     # soc/time_driving/start_time-offset for each agent all depend on battery capacity,
     # which can be overridden per simulation run independently of this preprocessing run
     # (e.g. battery-capacity sweeps) - so they're recomputed in main.py's
     # initialize_bet_agents against the truck's *runtime* battery capacity instead of
     # being calculated here. Route-alternative selection (see compute_max_station_gap)
     # no longer needs an SOC estimate either, so nothing here depends on battery capacity.
+    # consumption_parametrization is likewise not computed here anymore: it depends on
+    # which vehicle profile a tour gets, and that assignment now happens at simulation
+    # init (see main.py's initialize_bet_agents) based on the run's vehicle_profile_shares,
+    # not on a profile baked into bet_list at preprocessing time.
     velocity_avg = df_valid_sampled['avg_velocity'].tolist()  # m/s
 
 
@@ -649,7 +617,6 @@ def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload
     start_time_list = [datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S") + timedelta(seconds=sec) for sec in time_seconds]
 
     return pd.DataFrame({
-        'vehicle_profile': df_valid_sampled['vehicle_profile'].tolist(),
         'start_time': start_time_list,
         'origin_region': df_valid_sampled['origin_region'].tolist(),
         'destination_region': df_valid_sampled['destination_region'].tolist(),
@@ -658,7 +625,6 @@ def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload
         'destination_location_lon': df_valid_sampled['destination_location_lon'].astype(float).tolist(),
         'destination_location_lat': df_valid_sampled['destination_location_lat'].astype(float).tolist(),
         'payload': df_valid_sampled['payload'].astype(float).tolist(),
-        'consumption_parametrization': [[x[0] * 1000.0, x[1] * 1000.0] for x in consumption_parametrization_m],
         'velocity_avg': [float(x) for x in velocity_avg],
         'route_length_in_area': df_valid_sampled['route_length_in_area'].astype(float).tolist(),
         'dist_before_entry': df_valid_sampled['distance_before_area_entry'].astype(float).tolist(),
@@ -883,148 +849,13 @@ def compute_max_station_gap(route_segments, route_length=None):
     return max(gaps), len(station_distances)
 
 
-def _create_battery_profiles(params, battery_type, vehicle_voltage, battery_energy_netto, n_battery_packs):
-    """Load battery cell YAML and build a scaled BatteryCellClass for the given pack configuration."""
-    # profile_name = f"{battery_type}_{vehicle_voltage}V_{battery_capacity}kWh"
-    profile_path = os.path.join(params["battery_profiles_path"], battery_type + ".yaml")
-    with open(profile_path, 'r') as battery_file:
-        profile_data = yaml.safe_load(battery_file)
-    
-    print(f"Creating battery profile for {battery_type} with {vehicle_voltage}V and {battery_energy_netto}kWh netto energy across {n_battery_packs} packs.")
-    
-    battery_pack_energy_netto = battery_energy_netto / n_battery_packs
-    # voltage_cell_max = profile_data['cell_voltage_max']
-    voltage_cell_nom = profile_data['cell_voltage_nom']
-    n_cell_serial = math.floor(vehicle_voltage / voltage_cell_nom)
-    energy_cell = profile_data['cell_capacity_nom'] * voltage_cell_nom / 1000.0  # in kWh
-    n_cell_total = battery_pack_energy_netto / energy_cell
-    n_cell_parallel = math.ceil(n_cell_total / n_cell_serial)
-    n_cell_total = n_cell_serial * n_cell_parallel  # Adjust total cells to fit in serial and parallel configuration
-    # Real battery capacity based on the number of cells that fit in serial and parallel
-    capacity_pack_real = n_cell_parallel * profile_data['cell_capacity_nom']   # in Ah
-    # Limit the capacity by soc limits:
-    soc_max = profile_data['soc_max']
-    soc_min = soc_max - (battery_pack_energy_netto / vehicle_voltage * 1000.0) / capacity_pack_real
-    # voltage_max = n_cell_serial * profile_data['cell_voltage_max']
-    
-    # Load lookup tables for OCV and internal resistance based on the SOC and convert to numpy arrays for faster interpolation later (resistance_internal_data = [SOC, R_int], ocv_charge_data = [SOC, OCV])
-    resistance_internal = np.array(
-        pd.read_csv(
-            profile_data['resistance_internal'],
-            header=0
-            # usecols=['soc', params['resistance_internal']]
-        ).sort_values('soc').values
-    )
-    ocv_charge = np.array(pd.read_csv(profile_data['ocv_charge'], header=0).sort_values('soc').values)
-    # ocv_discharge = np.array(pd.read_csv(profile_data['ocv_discharge'], header=0).sort_values('soc').values)
+def get_input_files(params, transformer):
+    """Load traffic tours, charging infrastructure, and NUTS3 geodata required for BET initialisation.
 
-    # Scale the OCV and internal resistance to the pack level
-    resistance_internal[:, 2] = (resistance_internal[:, 2] * n_cell_serial) / (n_cell_parallel * n_battery_packs)  # Scale by number of cells in serial and parallel
-    ocv_charge[:, 1] = ocv_charge[:, 1] * n_cell_serial
-    # ocv_discharge[:, 1] = ocv_discharge[:, 1] * n_cell_serial
-    # Map the curves to the actual SOC limits of the battery pack and set the new SOC range to 0-100%
-    resistance_internal = resistance_internal[(resistance_internal[:, 0] >= soc_min) & (resistance_internal[:, 0] <= soc_max)]
-    ocv_charge = ocv_charge[(ocv_charge[:, 0] >= soc_min) & (ocv_charge[:, 0] <= soc_max)]
-    # ocv_discharge = ocv_discharge[(ocv_discharge[:, 0] >= soc_min) & (ocv_discharge[:, 0] <= soc_max)]
-    # Normalize SOC to 0-100%
-    resistance_internal[:, 0] = (resistance_internal[:, 0] - soc_min) / (soc_max - soc_min)
-    ocv_charge[:, 0] = (ocv_charge[:, 0] - soc_min) / (soc_max - soc_min)
-    ocv_discharge = ocv_charge.copy()  # Use the same curve for discharge for now
-    # ocv_discharge[:, 0] = (ocv_discharge[:, 0] - soc_min) / (soc_max - soc_min)
-
-    battery_profile = BatteryCellClass(
-        battery_mass=profile_data['cell_mass'] * n_cell_total * n_battery_packs / profile_data['cell_to_pack_ratio'],   # in kg
-        battery_capacity=capacity_pack_real * n_battery_packs * (soc_max - soc_min),   # in Ah
-        pack_capacity=capacity_pack_real * (soc_max - soc_min),  # in Ah
-        pack_voltage_min=ocv_discharge[0, 1],  # in V
-        pack_voltage_nom=profile_data['cell_voltage_nom'] * n_cell_serial,  # in V
-        pack_voltage_max=ocv_charge[-1, 1],  # in V
-        resistance_internal=resistance_internal,
-        ocv_charge=ocv_charge,
-        ocv_discharge=ocv_discharge,
-        n_cell_total=n_cell_total,
-        n_cell_serial=n_cell_serial,
-        n_cell_parallel=n_cell_parallel,
-        n_battery_packs=n_battery_packs,
-        soc_min=soc_min,
-        soc_max=soc_max,
-        cell_capacity_nom=profile_data['cell_capacity_nom'],
-        cell_voltage_nom=profile_data['cell_voltage_nom'],
-        cell_voltage_min=profile_data['cell_voltage_min'],
-        cell_voltage_max=profile_data['cell_voltage_max'],
-        soc_threshold_charging_stop=profile_data['soc_threshold_charging_stop']
-    )
-    return battery_profile
-
-
-def get_input_files(params, transformer, truck_profiles):
-    """Load truck profiles, traffic tours, charging infrastructure, and NUTS3 geodata required for BET initialisation."""
-    print("Loading truck profiles...")
-    try:
-        if truck_profiles is not None and len(truck_profiles) > 0:
-            vehicle_profiles = {}
-            for profile in truck_profiles:
-                profile_path = os.path.join(params["truck_profiles_path"], profile + ".yaml")
-                with open(profile_path, 'r') as truck_file:
-                    profile_data = yaml.safe_load(truck_file)
-                
-                vehicle_profiles[profile] = VehicleClass(
-                        height=profile_data['vehicle_height'],
-                        width=profile_data['vehicle_width'],
-                        length=profile_data['vehicle_length'],
-                        c_w=profile_data['c_w'],
-                        c_rr=profile_data['c_rr'],
-                        rotational_mass_factor=profile_data['rotational_mass_factor'],
-                        mass_empty=profile_data['vehicle_mass_empty']+profile_data['trailer_mass_empty'],
-                        mass_max=profile_data['vehicle_mass_max'],
-                        payload_max=profile_data['vehicle_mass_max'] - (profile_data['vehicle_mass_empty'] + profile_data['trailer_mass_empty']),
-                        consumption_zero_mass=profile_data['consumption_zero_mass'],
-                        consumption_slope_mass=profile_data['consumption_slope_mass'],
-                        consumption_urban_factor=profile_data['consumption_urban_factor'],
-                        battery_energy_netto=profile_data['battery_energy_netto'],
-                        charging_power_max=profile_data['charging_power_max'],
-                        mcs_enabled=profile_data['mcs_enabled'],
-                        efficiency_charging=profile_data['efficiency_charging'],
-                        efficiency_drivetrain=profile_data['efficiency_drivetrain'],
-                        power_em_continuous=profile_data['power_em_continuous'],
-                        power_em_max=profile_data['power_em_max'],
-                        power_aux_consumers=profile_data['power_aux_consumers'],
-                        velocity_max=profile_data['velocity_max'],
-                        battery_cell_type=profile_data['battery_cell_type'],
-                        vehicle_voltage=profile_data['vehicle_voltage'],
-                        number_battery_packs=profile_data['number_battery_packs'],
-                        acceleration_distribution=None #profile_data['acceleration_distribution']
-                    )
-        print("Loaded truck profiles successfully.")
-    except Exception as e:
-        print(f"Error loading truck profiles: {e}")
-        print("The chosen truck profiles could not be loaded.")
-        # Kill the simulation if the truck profiles cannot be loaded, as the vehicle properties are essential for the simulation
-        sys.exit(1)
-
-    # Calculate battery pack specs based on the battery cell type and the battery capacity of the truck profile
-    battery_specs = {
-            (
-                vehicle_profiles[profile].battery_cell_type,
-                vehicle_profiles[profile].vehicle_voltage,
-                vehicle_profiles[profile].battery_energy_netto,
-                vehicle_profiles[profile].number_battery_packs
-            )
-            for profile in vehicle_profiles.keys()
-        }
-    battery_profiles = {
-        f"{bt}_{vv}V_{energy}kWh": _create_battery_profiles(params, bt, vv, energy, n_battery_packs)
-        for bt, vv, energy, n_battery_packs in battery_specs
-    }
-    
-    # Adapt the maximum payload and empty mass of the vehicle profiles based on the battery pack mass, assuming that the battery pack mass reduces the maximum payload and increases the empty mass by the same amount
-    for profile_name, vehicle in vehicle_profiles.items():
-        battery_profile = battery_profiles[f"{vehicle.battery_cell_type}_{vehicle.vehicle_voltage}V_{vehicle.battery_energy_netto}kWh"]
-        vehicle.mass_empty += battery_profile.battery_mass
-        vehicle.payload_max -= battery_profile.battery_mass
-
-
-    vehicle_profile_df = (pd.DataFrame.from_dict({k: vars(v) for k, v in vehicle_profiles.items()}, orient="index"))
+    Vehicle/battery profiles are no longer loaded here: which profile each tour gets is decided
+    at simulation init time from the run's vehicle_profile_shares config (see main.py's
+    initialize_bet_agents), not baked into bet_list at preprocessing time.
+    """
 
     # ## Import battery properties
     # try:
@@ -1106,14 +937,12 @@ def get_input_files(params, transformer, truck_profiles):
             "avg_speed": row["avg_speed_kmh"] / 3.6     # in m/s
         })
 
-    return df_charging_infrastructure, gdf_sim_geoseries, powertrain_efficiency_map, bet_population_initialization, df_payload_distribution, df_acceleration_distribution, avg_velocity_bins, start_time_dist_df, gdf_nuts_filtered, vehicle_profiles, vehicle_profile_df, df_parkings
+    return df_charging_infrastructure, gdf_sim_geoseries, powertrain_efficiency_map, bet_population_initialization, df_payload_distribution, df_acceleration_distribution, avg_velocity_bins, start_time_dist_df, gdf_nuts_filtered, df_parkings
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog='Model Initialization', description="Creates lists and preliminary files for the agent simulation.")
     parser.add_argument("--config", required=True, help="Path to the YAML configuration file.")
-    parser.add_argument("--vehicle_profile", required=True, nargs="+", choices=["man_etgx", "daimler_eactros", "volvo_fhelectric", "scania_45r"], help="One or more truck profiles to use.")
-    # parser.add_argument("--battery_profile", nargs="+", choices=["battery_standard"], help="One or more battery models to use for the BET agents.")
     args = parser.parse_args()
 
     # with open("configs/model_parameters.yaml", 'r') as file:
@@ -1122,16 +951,16 @@ if __name__ == "__main__":
     # with open(params["truck_params"], 'r') as truck_file:
     #     truck_params = yaml.safe_load(truck_file)
     # with open(params["battery_properties"], 'r') as battery_file:
-    #     battery_params = yaml.safe_load(battery_file)   
+    #     battery_params = yaml.safe_load(battery_file)
     transformer = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True)
     transformer_reverse = Transformer.from_crs("EPSG:3035", "EPSG:4326", always_xy=True)
 
     # Get the input files and convert them to metric european crs EPSG:3035
     print(tick("Loading input files..."))
-    df_charging_infrastructure, gdf_sim_geoseries, powertrain_efficiency_map, bet_population_initialization, df_payload_distribution, df_acceleration_distribution, avg_velocity_bins, start_time_dist_df, gdf_nuts_filtered, vehicle_profiles, vehicle_profile_df, df_parkings = get_input_files(params, transformer, args.vehicle_profile)
+    df_charging_infrastructure, gdf_sim_geoseries, powertrain_efficiency_map, bet_population_initialization, df_payload_distribution, df_acceleration_distribution, avg_velocity_bins, start_time_dist_df, gdf_nuts_filtered, df_parkings = get_input_files(params, transformer)
 
     print(tick("Creating BETs with timetable and payload depending of demanded number of BET..."))
-    df_truck_tours_simulation = create_truck_population(vehicle_profiles, vehicle_profile_df, bet_population_initialization, df_payload_distribution, avg_velocity_bins, start_time_dist_df, params)
+    df_truck_tours_simulation = create_truck_population(bet_population_initialization, df_payload_distribution, avg_velocity_bins, start_time_dist_df, params)
     df_truck_tours_simulation.to_csv(utils.find_free_filename("data/initialization/truck_tours_simarea/df_truck_tours_simulation.csv"))
 
     print(tick("Creating BET population..."))
