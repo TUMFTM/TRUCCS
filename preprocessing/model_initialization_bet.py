@@ -292,13 +292,6 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
                 route_geometries_3035.append(geoms if is_multi_route else geoms[0])
             routes_list_chunk_valid['route_geometry_3035'] = route_geometries_3035
 
-            # Get route specific truck parameters for reachability checks
-            soc_start = df_chunk_valid['soc_initial'].tolist()
-            soc_min = df_chunk_valid['soc_min'].tolist()
-            soc_recharging_goal = params['soc_goal_charging']
-            consumption_parametrization = [(row[0] + row[1]) / 2.0 for row in df_chunk_valid['consumption_parametrization']]
-            battery_energy = df_chunk_valid['battery_energy_netto'].tolist()
-
             print(tick(f"Processing route segments with GraphHopper using {n_workers} workers..."))
 
             # Prepare arguments for parallel processing: pass required objects per task (no initializer)
@@ -321,11 +314,6 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
                     max_detour_time,
                     max_detour_time_parking_lot,
                     multiple_route_alternatives,
-                    soc_start,
-                    soc_min,
-                    soc_recharging_goal,
-                    consumption_parametrization,
-                    battery_energy
                 )
                 for idx in range(len(routes_list_chunk_valid))
             ]
@@ -384,9 +372,6 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
     consumption_parametrization = df_truck_tours['consumption_parametrization'].to_numpy()    # kWh/km
     velocity_avg = df_truck_tours['velocity_avg'].astype(float).to_numpy()  # m/s
     start_time = df_truck_tours['start_time'].tolist()
-    soc_initial = df_truck_tours['soc_initial'].tolist()
-    time_driving_initial = df_truck_tours['time_driving_initial'].tolist()
-    time_driving_total_initial = df_truck_tours['time_driving_total_initial'].tolist()
     distance_before_entry = df_truck_tours['dist_before_entry'].tolist()
     distance_after_exit = df_truck_tours['dist_after_exit'].tolist()
 
@@ -420,9 +405,6 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
             'distance_after_exit': [distance_after_exit[pos] for pos in positions],
             'route_segments': cdf['route_segments_json'].tolist(),
             'distance_to_destination': cdf['route_length_m'].tolist(),
-            'total_day_driving_time': [time_driving_total_initial[pos] for pos in positions],
-            'time_driving': [time_driving_initial[pos] for pos in positions],
-            'soc': [soc_initial[pos] for pos in positions],
             'velocity_avg': [velocity_avg[pos] for pos in positions],
             'payload': [payload[pos] for pos in positions],
             'consumption_parametrization': [consumption_parametrization[pos] for pos in positions]
@@ -636,20 +618,13 @@ def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload
         consumption_parametrization_highway
     )).tolist()
 
-    # Calculate additional driving time for pre-entry distance and potential pre-pauses
-    # `_calc_pre_route_stats` expects a per-sample scalar consumption (kWh/m).
-    # Pass the highway consumption array (one scalar per sample) so downstream
-    # values remain numeric and `float(consumption_parametrization[pos])` works.
-    pre_route_stats = _calc_pre_route_stats(df_valid_sampled, params, consumption_parametrization_highway)
-    # output: pre_route_state = [[time_driving_before_entry, time_driving_total_before_entry, time_total_before_entry, soc_init, velocity_avg, time_global_spent_before_entry]...]
-    
-    time_driving_before_entry = [entry[0] for entry in pre_route_stats]
-    time_driving_total_before_entry = [entry[1] for entry in pre_route_stats]
-    time_total_before_entry = [entry[2] for entry in pre_route_stats]
-    soc_init = ([float(entry[3]) for entry in pre_route_stats])
-    # consumption_parametrization = [entry[4] for entry in pre_route_stats]   # kWh/km
-    velocity_avg = [entry[4] for entry in pre_route_stats]  # m/s
-    time_global_spent_before_entry = np.array([entry[5] for entry in pre_route_stats])  # s
+    # soc/time_driving/start_time-offset for each agent all depend on battery capacity,
+    # which can be overridden per simulation run independently of this preprocessing run
+    # (e.g. battery-capacity sweeps) - so they're recomputed in main.py's
+    # initialize_bet_agents against the truck's *runtime* battery capacity instead of
+    # being calculated here. Route-alternative selection (see compute_max_station_gap)
+    # no longer needs an SOC estimate either, so nothing here depends on battery capacity.
+    velocity_avg = df_valid_sampled['avg_velocity'].tolist()  # m/s
 
 
     start_hours = start_time_dist_df["hour"].to_numpy()
@@ -663,26 +638,19 @@ def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload
     # Sample start time secons within the chosen hour
     seconds_within_hour = np.random.uniform(low=0, high=3600, size=len(df_valid_sampled))
 
-    # Final start times
+    # Final start times, sampled as raw time-of-day seconds. The offset for time already
+    # spent driving before entering the simulation area (time_global_spent_before_entry)
+    # is NOT folded in here: it depends on battery capacity, which can be overridden per
+    # simulation run independently of this preprocessing run, so it's applied at
+    # simulation init instead (see main.py's initialize_bet_agents).
     time_seconds = chosen_hours * 3600 + seconds_within_hour
 
-    # Take time driven before entry into account and if start time is after midnight of the simulation day, move it to the beginning of the day
-    time_seconds_adjusted = time_seconds + time_global_spent_before_entry
-    time_seconds_adjusted = np.mod(time_seconds_adjusted, 24 * 3600)  # wrap around to stay within the day
-
-    # # Round to nearest dt seconds
-    # time_seconds_rounded = (time_seconds_adjusted // params['dt']) * params['dt']
     # Convert to datetime objects
-    start_time_list = [datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S") + timedelta(seconds=sec) for sec in time_seconds_adjusted]
-    # start_time_list = time_seconds_rounded.tolist()
+    start_time_list = [datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S") + timedelta(seconds=sec) for sec in time_seconds]
 
     return pd.DataFrame({
         'vehicle_profile': df_valid_sampled['vehicle_profile'].tolist(),
         'start_time': start_time_list,
-        'time_driving_initial': [int(x) for x in time_driving_before_entry],
-        'time_driving_total_initial': [int(x) for x in time_driving_total_before_entry],
-        'soc_initial': [float(x) for x in soc_init],
-        'soc_min': [float(params['soc_min'])] * len(df_valid_sampled),
         'origin_region': df_valid_sampled['origin_region'].tolist(),
         'destination_region': df_valid_sampled['destination_region'].tolist(),
         'origin_location_lon': df_valid_sampled['origin_location_lon'].astype(float).tolist(),
@@ -691,7 +659,6 @@ def create_truck_population(vehicle_profiles, vehicle_profile_df, df, df_payload
         'destination_location_lat': df_valid_sampled['destination_location_lat'].astype(float).tolist(),
         'payload': df_valid_sampled['payload'].astype(float).tolist(),
         'consumption_parametrization': [[x[0] * 1000.0, x[1] * 1000.0] for x in consumption_parametrization_m],
-        'battery_energy_netto': df_valid_sampled['battery_energy_netto'].astype(float).tolist(),
         'velocity_avg': [float(x) for x in velocity_avg],
         'route_length_in_area': df_valid_sampled['route_length_in_area'].astype(float).tolist(),
         'dist_before_entry': df_valid_sampled['distance_before_area_entry'].astype(float).tolist(),
@@ -759,9 +726,14 @@ def _generate_payload_distribution(df_valid_sampled, df_payload_distribution, pa
     # probability_loaded = np.where(df_valid_sampled["num_tours_total"] > 0, df_valid_sampled["num_tours_loaded"] / df_valid_sampled["num_tours_total"], 0.0)
     # df_valid_sampled["is_loaded"] = np.random.rand(len(df_valid_sampled)) < probability_loaded
     
+    # Not capped against a vehicle's payload_max here: that depends on battery mass, which
+    # is derived from battery_energy_netto and can be overridden per simulation run
+    # independently of this preprocessing run (e.g. battery-capacity sweeps). The cap is
+    # applied at simulation init instead, against the truck's *runtime* payload_max (see
+    # main.py's initialize_bet_agents).
     raw_payload = np.random.normal(df_valid_sampled["payload_mean"].values, df_valid_sampled["st_deviation"].values)
     df_valid_sampled["payload"] = np.where(df_valid_sampled["is_loaded"].values, raw_payload, 0.0)
-    df_valid_sampled["payload"] = df_valid_sampled["payload"].clip(lower=0.0, upper=df_valid_sampled["payload_max"])
+    df_valid_sampled["payload"] = df_valid_sampled["payload"].clip(lower=0.0)
 
     return df_valid_sampled
 
@@ -783,109 +755,9 @@ def _get_avg_speed(avg_velocity_bins, distances):
     return raw[idx]
 
 
-def _calc_pre_route_stats(df, params, consumption_parametrization_m):
-    """Compute pre-route SOC, driving time, and distance statistics for each BET before it enters the simulation area."""
-    soc_initial = params["soc_initial"]
-    pausing_time_full = params['pausing_time_full'] * 3600.0
-    soc_goal = params['soc_goal_charging_preprocess']
-    soc_min = params["soc_min_preprocess"]
-    delta_t = params['dt']
-
-    dist_all = df['distance_before_area_entry'].to_numpy(dtype=float)
-    velocity = df['avg_velocity'].to_numpy(dtype=float)
-    battery_energy = df['battery_energy_netto'].to_numpy(dtype=float)
-    c = np.asarray(consumption_parametrization_m, dtype=float)
-
-    t_day_s = params['driving_time_max_day'] * 3600.0
-    t_break_s = params['driving_time_max_without_break'] * 3600.0
-    t_overnight_s = params['overnight_time_break_min'] * 3600.0
-    t_threshold_overnight_s = params['time_threshold_overnight_break'] * 3600.0
-
-    d_day = velocity * t_day_s
-    d_break = velocity * t_break_s
-    d_charge_init = (soc_initial - soc_min) * battery_energy / c
-    d_charge_onroute = (soc_goal - soc_min) * battery_energy / c
-
-    # Strip full days from each distance; each full day ends with an overnight rest
-    n_full_days = np.floor(dist_all / d_day).astype(int)
-    time_global = n_full_days * (t_day_s + pausing_time_full + t_overnight_s)
-    dist = dist_all - n_full_days * d_day
-
-    n = len(dist)
-    td_before = np.zeros(n)
-    td_total = np.zeros(n)
-    tt_total = np.zeros(n)
-    soc_out = np.full(n, soc_initial)
-
-    nz = dist > 0.0
-
-    # Case A: break is limiting (d_break < d_charge_init)
-    A = nz & (d_break < d_charge_init)
-    A1 = A & (dist >= d_break)
-    A2 = A & (dist < d_break)
-
-    if A1.any():
-        after_break = dist[A1] - d_break[A1]
-        td_before[A1] = after_break / velocity[A1]
-        td_total[A1] = dist[A1] / velocity[A1]
-        tt_total[A1] = td_total[A1] + pausing_time_full
-        soc_out[A1] = soc_goal - after_break * c[A1] / battery_energy[A1]
-
-    if A2.any():
-        val = dist[A2] / velocity[A2]
-        td_before[A2] = val
-        td_total[A2] = val
-        tt_total[A2] = val
-        soc_out[A2] = soc_initial - dist[A2] * c[A2] / battery_energy[A2]
-
-    # Case B: charging is limiting (d_break >= d_charge_init)
-    B = nz & (d_break >= d_charge_init)
-    B1 = B & (dist < d_charge_init)
-    B2 = B & (dist >= d_charge_init)
-
-    if B1.any():
-        val = dist[B1] / velocity[B1]
-        td_before[B1] = val
-        td_total[B1] = val
-        tt_total[B1] = val
-        soc_out[B1] = soc_initial - dist[B1] * c[B1] / battery_energy[B1]
-
-    if B2.any():
-        d_lim = np.where(d_break[B2] >= d_charge_onroute[B2], d_charge_onroute[B2], d_break[B2])
-        sub = dist[B2] - d_charge_init[B2]
-        n_stops = (sub // d_lim).astype(int)
-        final_rem = sub - n_stops * d_lim
-        t_init = d_charge_init[B2] / velocity[B2]
-        td_before[B2] = final_rem / velocity[B2]
-        td_total[B2] = t_init + sub / velocity[B2]
-        tt_total[B2] = t_init + sub / velocity[B2] + (n_stops + 1) * pausing_time_full
-        soc_out[B2] = soc_goal - final_rem * c[B2] / battery_energy[B2]
-
-    td_before = np.round(td_before / delta_t) * delta_t
-    td_total = np.round(td_total / delta_t) * delta_t
-    tt_total = np.round(tt_total / delta_t) * delta_t
-    soc_out = np.clip(soc_out, 0.0, 1.0)
-
-    # When partial-day driving time is close to the daily maximum, an overnight
-    # rest is required before the vehicle can continue into the simulation area.
-    overnight_needed = nz & (td_total >= t_day_s - t_threshold_overnight_s)
-    tt_total = np.where(overnight_needed, tt_total + t_overnight_s, tt_total)
-
-    time_global = time_global + tt_total
-
-    return list(zip(
-        td_before.tolist(),
-        td_total.tolist(),
-        tt_total.tolist(),
-        soc_out.tolist(),
-        velocity.tolist(),
-        time_global.tolist()
-    ))
-
-
 def process_single_route(args):
     """Process a single route with charging station mapping"""
-    transformer, transformer_reverse, idx, route, stations_np, parking_lots_np, enable_elevation_data, station_reachability_forth, station_reachability_back, parking_reachability_forth, parking_reachability_back, router, calculate_detour, calculate_detour_parking_lots, max_detour_time, max_detour_time_parking_lot, multiple_route_alternatives, soc_initial, soc_min, soc_recharging_goal, consumption_parametrization, battery_energy = args
+    transformer, transformer_reverse, idx, route, stations_np, parking_lots_np, enable_elevation_data, station_reachability_forth, station_reachability_back, parking_reachability_forth, parking_reachability_back, router, calculate_detour, calculate_detour_parking_lots, max_detour_time, max_detour_time_parking_lot, multiple_route_alternatives = args
 
     try:
         route_dict = route if isinstance(route, dict) else (route.to_dict() if hasattr(route, 'to_dict') else dict(route))
@@ -940,16 +812,23 @@ def process_single_route(args):
             )
             all_segments_with_stations.append(alt_with_stations)
 
-        # Select best alternative: first where all stations are reachable, fallback to first
+        # Select the alternative that leaves the smallest largest gap between charging
+        # stations along the route (ties broken by whichever has more stations). This is
+        # purely geometric/detour-based, independent of any per-agent SOC or battery
+        # assumption - actual SOC/HOS feasibility is the simulation's job at runtime, not
+        # preprocessing's; this only decides which single GraphHopper alternative gets
+        # committed to bet_list, since the simulation can't switch alternatives later.
         selected_idx = 0
         if is_multi_route:
+            route_lengths = route_dict.get('route_distance_m')
+            best_key = None
             for alt_idx in range(n_alts):
-                if check_station_reachability_and_alternatives(
-                    all_segments_with_stations[alt_idx],
-                    soc_initial[idx], soc_min[idx], soc_recharging_goal, consumption_parametrization[idx], battery_energy[idx]
-                ):
+                alt_length = route_lengths[alt_idx] if isinstance(route_lengths, (list, tuple)) else route_lengths
+                max_gap, n_stations = compute_max_station_gap(all_segments_with_stations[alt_idx], alt_length)
+                key = (max_gap, -n_stations)
+                if best_key is None or key < best_key:
+                    best_key = key
                     selected_idx = alt_idx
-                    break
 
         route_segments_with_stations = all_segments_with_stations[selected_idx]
         selected_raw_segments = all_raw_segments[selected_idx]
@@ -981,24 +860,27 @@ def process_single_route(args):
         return (idx, route['route_segments'])
 
 
-def check_station_reachability_and_alternatives(route_segments, soc_initial, soc_min, soc_recharging_goal, consumption_parametrization, battery_energy):
-    """Check if stations along the route are reachable within detour limits."""
-    # Use average velocity and consumption parametrization to estimate arrival SOC
-    #0=id, 1=lat, 2=lon, 3=dist_along_route, 4=time_along_route_s, 5=fraction_on_segment, 6=detour_time, 7=detour_distance, 8=type (cpo=1 or parking_lot=0)
-    # Find all charging station along the route
-    soc_running = soc_initial
+def compute_max_station_gap(route_segments, route_length=None):
+    """Return (max_gap_m, n_stations) for a route's mapped charging stations: the largest
+    uncovered distance between consecutive stations along the route, including the gap
+    from the route start to the first station and (if route_length is known) from the
+    last station to the route end. Used to pick between GraphHopper route alternatives -
+    purely geometric, no SOC/battery assumption involved.
+    Station tuple indices: 0=id, 1=lat, 2=lon, 3=dist_along_route, 4=time_along_route_s,
+    5=fraction_on_segment, 6=detour_time, 7=detour_distance, 8=type (cpo=1, parking_lot=0)."""
+    station_distances = []
     for segment in route_segments:
-        if segment[9] and segment[9][0][8] == 1:  # If there are charging stations in this segment
-            # Take
-            station = segment[9][0]  # Take the first station along this segment for reachability check
-            distance_to_station = station[3] + station[7]  # distance along the route to the station including detour from highway
-            delta_soc = distance_to_station * (consumption_parametrization / 1000) / battery_energy  # Estimate SOC drop to reach the station, soc/km approximation through energy consumption parametrization and battery energy
-            arrival_soc = soc_running - delta_soc  # Estimate SOC upon arrival at the station
-            if arrival_soc < soc_min:
-                return False
-            else:
-                soc_running = soc_recharging_goal  # Assume full recharge at the station for the next segment
-    return True
+        if segment[9] and segment[9][0][8] == 1:  # first charging station tagged to this segment
+            station = segment[9][0]
+            station_distances.append(station[3] + station[7])  # distance along route incl. detour
+
+    if not station_distances:
+        return (route_length if route_length is not None else float('inf')), 0
+
+    gaps = [station_distances[0]] + list(np.diff(station_distances))
+    if route_length is not None:
+        gaps.append(max(route_length - station_distances[-1], 0.0))
+    return max(gaps), len(station_distances)
 
 
 def _create_battery_profiles(params, battery_type, vehicle_voltage, battery_energy_netto, n_battery_packs):
