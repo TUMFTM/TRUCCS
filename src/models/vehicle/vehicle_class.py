@@ -30,12 +30,6 @@ class VehicleClass:
     vehicle_voltage: Optional[float] = None
     number_battery_packs: Optional[int] = None
     powertrain_type: Optional[str] = None  # 'electric' or 'ice'
-    # For 'ice' profiles only: name of the electric profile whose battery/consumption values
-    # should be used when computing pre-entry-to-simulation-area timing, so an ICE agent's
-    # start_time matches its electric counterpart's for the same trip (an ICE truck's own
-    # consumption is zeroed out, which would otherwise skip pre-entry charging pauses that its
-    # electric counterpart needs, shifting its simulated entry time earlier).
-    electric_reference_profile: Optional[str] = None
     # battery_profile: Optional[str] = None
     # cccv_ccs: Optional[Tuple[float]] = None
     # cccv_mcs: Optional[Tuple[float]] = None
