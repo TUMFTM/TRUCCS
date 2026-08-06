@@ -481,7 +481,7 @@ def create_property_log_reporters():
         'battery_cell_voltage_max': lambda agent: agent.battery_class.cell_voltage_max,
         'payload_max': lambda agent: agent.vehicle_class.payload_max,
         'payload': 'payload',
-        'powertrain_type': 'powertrain_type',
+        'powertrain_type': lambda agent: agent.vehicle_class.powertrain_type,
         'consumption_parametrization': 'consumption_parametrization',
         'velocity_max': lambda agent: agent.vehicle_class.velocity_max,
         'velocity_avg': 'velocity_avg',
