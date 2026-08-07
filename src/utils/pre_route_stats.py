@@ -165,19 +165,24 @@ def calc_pre_route_stats(dist_before_entry, velocity, battery_energy, consumptio
     consumption = np.asarray(consumption_per_m, dtype=float)
 
     hos_margin_pre_route_s = params['hos_margin_pre_route'] * 3600.0
-    t_day_s = params['driving_time_max_day'] * 3600.0 - hos_margin_pre_route_s
+    hos_margin_pre_route_overnight_s = params['hos_margin_pre_route_overnight'] * 3600.0
+    t_day_s_normal = params['driving_time_max_day'] * 3600.0
+    t_day_s = t_day_s_normal - hos_margin_pre_route_overnight_s
     t_break_s = params['driving_time_max_without_break'] * 3600.0 - hos_margin_pre_route_s
     t_overnight_s = params['overnight_time_break_min'] * 3600.0
     t_threshold_overnight_s = params['time_threshold_overnight_break'] * 3600.0
 
-    d_day = velocity * t_day_s
+    # Full days are stripped using the unmargined day length: the overnight margin only needs
+    # to be reserved on the final (partial) day, right before entering the simulation area -
+    # every earlier day is driven and rested normally.
+    d_day = velocity * t_day_s_normal
     d_break = velocity * t_break_s
 
     # Strip full days from each distance; each full day ends with an overnight rest (and,
     # since that's also a recharge opportunity, resets the SOC cycle below to soc_goal_charging_
     # overnight) - only the final partial day's distance matters for both timing and SOC.
     n_full_days = np.floor(dist_all / d_day).astype(int)
-    time_global_full_days = n_full_days * (t_day_s + pausing_time_full + t_overnight_s)
+    time_global_full_days = n_full_days * (t_day_s_normal + pausing_time_full + t_overnight_s)
     dist = dist_all - n_full_days * d_day
 
     n = len(dist)

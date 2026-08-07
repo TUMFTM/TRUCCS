@@ -217,6 +217,7 @@ class BETMovementAccelerationModel(BaseMovement):
                     self.agent.traveled_distance = dist_target
                     self.agent.route_state[4] = cpo_segment_proportion
                     self.agent.velocity = 0.0
+                    self.agent.dt_carryover = t_rem
                     self.update_bet_state()
                     break
                 else:
@@ -300,6 +301,7 @@ class BETMovementSimpleModel(BaseMovement):
                     self.agent.traveled_distance = dist_target
                     self.agent.route_state[4] = cpo_segment_proportion
                     self.agent.velocity = 0.0
+                    self.agent.dt_carryover = t_rem
                     self.update_bet_state()
                     break
                 else:
@@ -412,7 +414,7 @@ class BETMovementBasicModel(BaseMovement):
                         break
             if not has_station:
                 dist_target = seg[5]
-            
+
             # Protect against zero/near-zero remaining distance to avoid dt=0 loops and check for arrival at target
             # Handle end of route case (Destinations or Depots are treated as "Stops" at the end of the last segment)
             remaining = dist_target - self.agent.traveled_distance
@@ -424,6 +426,7 @@ class BETMovementBasicModel(BaseMovement):
                     self.agent.traveled_distance = dist_target
                     self.agent.route_state[4] = cpo_segment_proportion
                     self.agent.velocity = 0.0
+                    self.agent.dt_carryover = t_rem
                     self.update_bet_state()
                     break
                 else:
