@@ -92,7 +92,7 @@ class VehicleLongitudinalModel:
         #     velocity = velocity_is + (velocity_target - velocity_is) * 0.5  # Linear interpolation
         #     acc = (velocity_target - velocity_is) / dt  # m/s^2
         
-        acc_limit = (velocity_target - velocity_is) / dt if velocity_target is not None else acceleration
+        acc_limit = (velocity_target - velocity_is) / dt if velocity_target is not None and dt > 0 else acceleration
 
         if velocity_target is not None:
             if velocity_target > velocity_is:
@@ -171,7 +171,7 @@ class VehicleLongitudinalModel:
             # print(f"Power limited: requested {power_total:.2f} W, available {power_available:.2f} W, power traction: {power_traction:.2f} W, adjusting acceleration to {acceleration:.2f} m/s², initial velocity: {velocity_is:.2f} m/s, final velocity: {velocity_is + acceleration * dt:.2f} m/s")
 
         velocity_final = velocity_is + acceleration * dt if acceleration != 0.0 else velocity_is
-        velocity_avg = velocity_is + velocity_final * 0.5
+        velocity_avg = velocity_is if acceleration == 0.0 else (velocity_is + velocity_final) * 0.5
         # energy_consumed = power_total * dt / 3600  # Energy in Wh
         # delta_soc = energy_consumed / self.battery_capacity  # Change in SOC
 

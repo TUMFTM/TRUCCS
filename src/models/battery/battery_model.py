@@ -15,8 +15,7 @@ class BatteryModelBase(ABC):
 
 class BatteryModelSimple(BatteryModelBase):
     def battery_charging(self, station_power_max, soc_start, soc_goal, charger_type, dt, substeps):
-        """Vehicle gives maximum C-rate depending on the current SOC. Charging station power limits are taking into account via OCV (CC-CV charging) curve.
-        Charging for one timestep and return average power, C-rate, and SOC delta."""
+        """Vehicle gives maximum C-rate depending on the current SOC. Charging for one timestep and return average power, C-rate, and SOC delta."""
         h = dt / substeps
         soc = soc_start
         total_energy = 0.0

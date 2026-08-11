@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from typing import Callable, Optional, Tuple
 import numpy as np
+import pandas as pd
 from numpy.typing import NDArray
 
 @dataclass(frozen=False)
@@ -44,3 +45,13 @@ class VehicleClass:
             target_c_rate = power_kw / self.battery_energy_netto  # kW / kWh = 1/h
             curves.append(lambda soc, tc=target_c_rate: np.minimum(tc, np.interp(soc, hull_soc, hull_c_rate)))
         return tuple(curves)
+
+    def create_acceleration_distribution(self, acceleration_profile_data: pd.DataFrame) -> Tuple[Tuple[float, float, float, float], ...]:
+        """Parse average acceleration/deceleration per speed bin [m/s] into (low, high, acc_pos, acc_neg) tuples."""
+        def _parse_speed_bin(speed_bin):
+            low, high = speed_bin.strip('[]()').split(',')
+            return float(low), float(high)
+        return tuple(
+            (*_parse_speed_bin(row.speed_bin), row.avg_acc_pos, row.avg_acc_neg)
+            for row in acceleration_profile_data.itertuples()
+        )

@@ -47,8 +47,6 @@ from src.utils.find_cpo_along_route import find_charging_stations_along_route, b
 
 
 """BET"""
-# agent_id, start_time, battery_capacity, charging_curve, charging_power_max, mass, payload_max, electric_machine_map, velocity_max, height, width, length, c_w, rolling_resistance, behavior_intelligence, reservability, charging_contract, activity, arrival, activity_goal, start_location, goal_location, current_location, network_state, route, traveled_distance, traveled_time_since_last_stop, total_traveled_time, distance_to_goal, time_to_goal, time_parking, time_charging, time_queueing, time_pausing, charging_power, velocity, payload, eta, soc, soc_min, soh, soc_goal, charge_price_accept, charging_break_duration_accept, pausing_goal
-
 def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastructure, df_truck_tours, df_parkings): #em_trq, em_rpm, powertrain_efficiency):
     """
     Create BET agent dataframe with routes from GraphHopper
@@ -403,59 +401,6 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
             'velocity_avg': [velocity_avg[pos] for pos in positions],
             'payload': [payload[pos] for pos in positions],
         })
-
-        # Add repeated/static fields
-        # df_chunk_out['battery_properties'] = [[truck_params['battery_capacity'], truck_params['efficiency_charging'], cell_n_total, cell_n_parallel, cell_n_serial, Q_battery, U_battery_nominal, U_battery_min, U_battery_max, battery_params['cell_Q_nom'], battery_params['cell_U_nom'], battery_params['cell_U_min'], battery_params['cell_U_max'], C_rate_max_ccs, C_rate_max_mcs]] * n_rows
-        # df_chunk_out['consumption_parametrization'] = [consumption_parametrization[pos] for pos in positions]
-        # df_chunk_out['charging_curve'] = [json.dumps(battery_charging_curve.tolist()) for _ in range(n_rows)]
-        # df_chunk_out['charging_power_max'] = [truck_params['charging_power_max']] * n_rows
-        # df_chunk_out['mass'] = [truck_params['vehicle_mass_empty'] + truck_params['trailer_mass_empty']] * n_rows
-        # df_chunk_out['payload_max'] = [payload_max] * n_rows
-        # # df_chunk_out['electric_machine_map'] = [json.dumps(max_torque_array.tolist()) for _ in range(n_rows)]
-        # df_chunk_out['efficiency_charging'] = [truck_params['efficiency_charging']] * n_rows
-        # df_chunk_out['efficiency_drivetrain'] = [truck_params['efficiency_drivetrain']] * n_rows
-        # df_chunk_out['power_em_max'] = [[truck_params['power_em_continuous'], truck_params['power_em_peak']]] * n_rows
-        # df_chunk_out['power_aux_consumers'] = [truck_params['power_aux_consumers']] * n_rows
-        # df_chunk_out['acceleration_distribution'] = [json.dumps(acceleration_distribution.tolist()) for _ in range(n_rows)]
-        # # df_chunk_out['battery_resistance_internal'] = [json.dumps(battery_r_int_curve.tolist()) for _ in range(n_rows)]
-        # # df_chunk_out['battery_charge_ocv'] = [json.dumps(battery_ocv_charge_curve.tolist()) for _ in range(n_rows)]
-        # # df_chunk_out['battery_discharge_ocv'] = [json.dumps(battery_ocv_discharge_curve.tolist()) for _ in range(n_rows)]
-        # df_chunk_out['velocity_max'] = [truck_params['velocity_max']] * n_rows
-        # df_chunk_out['height'] = [truck_params['vehicle_height']] * n_rows
-        # df_chunk_out['width'] = [truck_params['vehicle_width']] * n_rows
-        # df_chunk_out['length'] = [truck_params['vehicle_length']] * n_rows
-        # df_chunk_out['c_w'] = [truck_params['c_w']] * n_rows
-        # df_chunk_out['c_rr'] = [truck_params['c_rr']] * n_rows
-        # df_chunk_out['rotational_mass_factor'] = [truck_params['rotational_mass_factor']] * n_rows
-        # # df_chunk_out['behavior_intelligence'] = [params['bet_behavior_intelligence']] * n_rows
-        # # df_chunk_out['bet_reservation_strategy'] = [params['bet_reservation_strategy']] * n_rows
-        # # df_chunk_out['reservation_policy'] = [params['reservation_policy']] * n_rows
-        # # df_chunk_out['charging_contract'] = [params['charging_contract']] * n_rows
-        # # df_chunk_out['charger_plugging_time'] = [[params['charger_plugging_in_time'], params['charger_plugging_out_time']]] * n_rows
-        # # df_chunk_out['pausing_regulation'] = [[params['driving_time_max_day'] * 60 * 60, params['driving_time_max_without_break'] * 60 * 60, params['pausing_time_full'] * 60 * 60, params['pausing_time_split_first'] * 60 * 60, params['pausing_time_split_second'] * 60 * 60, params['overnight_time_break_min'] * 60 * 60]] * n_rows
-        # # df_chunk_out['time_of_day'] = [datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S")] * n_rows
-        # # df_chunk_out['activity'] = [params['initial_activity']] * n_rows
-        # # df_chunk_out['arrival'] = [-1] * n_rows
-        # # df_chunk_out['activity_goal'] = [params['initial_activity_goal']] * n_rows
-        # # df_chunk_out['traveled_distance'] = [0.0] * n_rows
-        # # df_chunk_out['time_to_goal'] = [0.0] * n_rows
-        # # df_chunk_out['time_parking'] = [0.0] * n_rows
-        # # df_chunk_out['time_charging'] = [0.0] * n_rows
-        # # df_chunk_out['time_queueing'] = [0.0] * n_rows
-        # # df_chunk_out['time_resting'] = [0.0] * n_rows
-        # # df_chunk_out['time_idling'] = [0.0] * n_rows
-        # # df_chunk_out['charging_power'] = [0.0] * n_rows
-        # # df_chunk_out['velocity'] = [0.0] * n_rows
-        # # df_chunk_out['eta'] = [0.0] * n_rows
-        # # df_chunk_out['soc_min'] = [params['soc_min']] * n_rows
-        # # df_chunk_out['soc_destination'] = [params['soc_destination']] * n_rows
-        # # df_chunk_out['soh'] = [params['soh_initial']] * n_rows
-        # # df_chunk_out['soc_goal'] = [params['soc_goal_charging']] * n_rows
-        # # df_chunk_out['break_stats'] = [[preferred_charger_type, -1, -1, -1]] * n_rows
-        # # df_chunk_out['charge_price_accept'] = [params['charge_price_accept']] * n_rows
-        # # df_chunk_out['charging_break_duration_accept'] = [params['charging_break_duration_accept']] * n_rows
-        # # df_chunk_out['pausing_goal'] = [params['pausing_goal']] * n_rows
-        # # df_chunk_out['preferred_charger_type'] = [preferred_charger_type] * n_rows
 
         # Write or append to Parquet
         table = pa.Table.from_pandas(df_chunk_out)

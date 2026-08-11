@@ -197,10 +197,15 @@ def calc_pre_route_stats(dist_before_entry, velocity, battery_energy, consumptio
     within_break = nz & (dist < d_break)
 
     if past_break.any():
-        after_break = dist[past_break] - d_break[past_break]
+        # A pre-entry leg can span more than one break cycle (e.g. a long distance_before_entry
+        # needing several 4.5h-minus-margin stretches) - strip as many full cycles as needed so
+        # after_break is the true remainder since the truck's *last* break, not a stale leftover
+        # from a stripped-but-uncounted earlier cycle.
+        n_breaks_taken = np.floor(dist[past_break] / d_break[past_break])
+        after_break = dist[past_break] - n_breaks_taken * d_break[past_break]
         td_before[past_break] = after_break / velocity[past_break]
         td_total[past_break] = dist[past_break] / velocity[past_break]
-        tt_total[past_break] = td_total[past_break] + pausing_time_full
+        tt_total[past_break] = td_total[past_break] + n_breaks_taken * pausing_time_full
 
     if within_break.any():
         val = dist[within_break] / velocity[within_break]

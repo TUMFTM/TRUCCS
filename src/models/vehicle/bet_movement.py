@@ -191,7 +191,7 @@ class BETMovementAccelerationModel(BaseMovement):
             else:
                 # Substepping for acceleration/deceleration phases
                 dt = min(t_rem, self.agent.vehicle_model_simulation_stepsize, dt_possible)
-                acc = self.agent.vehicle_model.get_avg_acc_for_speed(self.agent.acceleration_distribution, self.agent.velocity, np.sign(seg_vel - self.agent.velocity))
+                acc = self.agent.vehicle_model.get_avg_acc_for_speed(self.agent.vehicle_class.acceleration_distribution, self.agent.velocity, np.sign(seg_vel - self.agent.velocity))
 
             self.agent.velocity, delta_soc, traveled_distance_step = self.agent.vehicle_model.vehicle_model_dt(
                 velocity_is=self.agent.velocity,
