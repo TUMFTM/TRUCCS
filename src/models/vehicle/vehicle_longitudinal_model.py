@@ -85,6 +85,14 @@ class VehicleLongitudinalModel:
 
     def vehicle_model_dt(self, velocity_is, velocity_target=None, acceleration=0.0, elevation_grade=None, dt=1.0):
         """Calculate change in state of charge (delta_soc) over a timestep dt (s)."""
+        # Route elevation data occasionally has noise spikes (e.g. a >50% grade over a few
+        # meters, from GPS/elevation glitches, not a real road) that real routes never sustain.
+        # Clamp to a physically plausible max grade (symmetric - downhill is just as valid as
+        # uphill) so a single bad data point can't inject an outsized force (and, via the regen
+        # branch below, an outsized energy credit).
+        if elevation_grade is not None:
+            elevation_grade = max(-0.18, min(0.18, elevation_grade))
+
         # if velocity_target is None:
         #     velocity = velocity_is
         #     acc = 0.0
