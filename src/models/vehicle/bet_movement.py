@@ -11,7 +11,7 @@ from utils.enums import BETActivity, BETActivityGoal
 
 class BaseMovement(ABC):
     def __init__(self, agent):
-        self.agent = agent  # the agent whose state we will update
+        self.agent = agent
 
     @abstractmethod
     def drive(self) -> None:
@@ -140,9 +140,7 @@ class BETMovementAccelerationModel(BaseMovement):
             if self.agent.model.real_world_delay and self.agent.delay_factor is not None:
                 seg_vel *= self.agent.delay_factor
 
-            # Check if planned charging station is on this segment. The target seg_idx was
-            # already computed during planning, so compare indices (O(1)) instead of scanning
-            # seg[9] (which is empty on the vast majority of segments) on every segment visited.
+            # Check if planned charging station is on this segment by comparing indices for the target seg_idx
             has_station = False
             if seg[9] and seg_idx == self.agent.planned_charging_stop.seg_idx:
                 station_id = self.agent.planned_charging_stop.station_id
@@ -155,8 +153,15 @@ class BETMovementAccelerationModel(BaseMovement):
                             cpo_segment_proportion = cpo_info[5]
                             has_station = True
                         break
+            # Ensure, destination nodes are registered as a target even if they are not embedded as a station in seg[9]
+            reached_destination = False
             if not has_station:
-                dist_target = seg[5]
+                dist_destination = self.agent.traveled_distance + self.agent.distance_to_destination
+                if dist_destination <= seg[5] + epsilon:
+                    dist_target = dist_destination
+                    reached_destination = True
+                else:
+                    dist_target = seg[5]
 
             # Protect against zero/near-zero remaining distance to avoid dt=0 loops and check for arrival at target
             # Handle end of route case (Destinations or Depots are treated as "Stops" at the end of the last segment)
@@ -201,7 +206,6 @@ class BETMovementAccelerationModel(BaseMovement):
                 dt=dt
             )
 
-            # print(f"BET ID {self.agent.unique_id}, After vehicle model: Velocity: {self.agent.velocity}, Traveled Distance: {self.agent.traveled_distance}, Delta SOC: {delta_soc}")
             self.agent.traveled_distance += traveled_distance_step
             self.agent.distance_to_destination -= traveled_distance_step
             self.agent.hos_state.time_driving += dt
@@ -213,9 +217,12 @@ class BETMovementAccelerationModel(BaseMovement):
 
             if dist_target - self.agent.traveled_distance <= epsilon:
                 # already at the target: treat as arrival
-                if has_station:
+                if has_station or reached_destination:
                     self.agent.traveled_distance = dist_target
-                    self.agent.route_state[4] = cpo_segment_proportion
+                    if has_station:
+                        self.agent.route_state[4] = cpo_segment_proportion
+                    else:
+                        self.agent.route_state[4] = float((dist_target - seg[4]) / (seg[5] - seg[4])) if (seg[5] - seg[4]) > 0 else 0.0
                     self.agent.velocity = 0.0
                     self.agent.dt_carryover = t_rem
                     self.update_bet_state()
@@ -251,7 +258,7 @@ class BETMovementSimpleModel(BaseMovement):
         rho_air = self.agent.model.rho_air                # Air density (kg/m³)
         gravitational_acc = self.agent.model.g_force      # Gravitational acceleration (m/s^2)
         epsilon = 1e-3
-        # print(f"BET ID:{self.agent.unique_id}, Velocity: {self.agent.velocity}, Traveled Distance: {self.agent.traveled_distance}, Route State: {self.agent.route_state}, Activity: {self.agent.activity}")
+
         while t_rem > 0:
             seg_idx = int(self.agent.route_state[0])
             
@@ -269,14 +276,11 @@ class BETMovementSimpleModel(BaseMovement):
 
             self.agent.velocity = (seg[5] - seg[4]) / (seg[3] - seg[2]) if (seg[3] - seg[2]) > 0 else 0.0
             elevation_grade = np.arctan((seg[7] - seg[6]) / (seg[5] - seg[4])) if (seg[5] - seg[4]) > 0 else 0.0
-            # print(f"Segment {seg_idx}: Elevation grade: {elevation_grade*100:.4f} %, Velocity: {self.agent.velocity:.2f} m/s")
 
             if self.agent.model.real_world_delay and self.agent.delay_factor is not None:
                 self.agent.velocity *= self.agent.delay_factor
 
-            # Check if planned charging station is on this segment. The target seg_idx was
-            # already computed during planning, so compare indices (O(1)) instead of scanning
-            # seg[9] (which is empty on the vast majority of segments) on every segment visited.
+            # Check if planned charging station is on this segment by comparing indices for the target seg_idx
             has_station = False
             if seg[9] and seg_idx == self.agent.planned_charging_stop.seg_idx:
                 station_id = self.agent.planned_charging_stop.station_id
@@ -289,17 +293,27 @@ class BETMovementSimpleModel(BaseMovement):
                             cpo_segment_proportion = cpo_info[5]
                             has_station = True
                         break
+            # Ensure, destination nodes are registered as a target even if they are not embedded as a station in seg[9]
+            reached_destination = False
             if not has_station:
-                dist_target = seg[5]
+                dist_destination = self.agent.traveled_distance + self.agent.distance_to_destination
+                if dist_destination <= seg[5] + epsilon:
+                    dist_target = dist_destination
+                    reached_destination = True
+                else:
+                    dist_target = seg[5]
 
             # Protect against zero/near-zero remaining distance to avoid dt=0 loops and check for arrival at target
             # Handle end of route case (Destinations or Depots are treated as "Stops" at the end of the last segment)
             remaining = dist_target - self.agent.traveled_distance
             if remaining <= epsilon:
                 # already at the target: treat as arrival
-                if has_station:
+                if has_station or reached_destination:
                     self.agent.traveled_distance = dist_target
-                    self.agent.route_state[4] = cpo_segment_proportion
+                    if has_station:
+                        self.agent.route_state[4] = cpo_segment_proportion
+                    else:
+                        self.agent.route_state[4] = float((dist_target - seg[4]) / (seg[5] - seg[4])) if (seg[5] - seg[4]) > 0 else 0.0
                     self.agent.velocity = 0.0
                     self.agent.dt_carryover = t_rem
                     self.update_bet_state()
@@ -344,8 +358,6 @@ class BETMovementSimpleModel(BaseMovement):
             dt = min(t_rem, dt_possible)
 
             traveled_distance_step = self.agent.velocity * dt
-            # if traveled_distance_step > dist_target - self.traveled_distance:
-            #     traveled_distance_step = dist_target - self.traveled_distance
 
             self.agent.velocity, delta_soc, traveled_distance_step = self.agent.vehicle_model.vehicle_model_dt(
                 velocity_is=self.agent.velocity,
@@ -375,9 +387,8 @@ class BETMovementBasicModel(BaseMovement):
         """
         t_rem = self.agent.dt
         epsilon = 1e-3
-        # print(f"BET ID:{self.agent.unique_id}, Velocity: {self.agent.velocity}, Traveled Distance: {self.agent.traveled_distance}, Route State: {self.agent.route_state}, Activity: {self.agent.activity}")
+        
         while t_rem > 0:
-            # print(f"BET ID: {self.agent.unique_id}, t remaining: {t_rem}, Time Driving: {self.agent.time_driving}, Mass: {(self.agent.payload + self.agent.mass):.2f} kg, Consumption: {self.agent.consumption_parametrization[1]} kWh/km")
             seg_idx = int(self.agent.route_state[0])
             
             # No more segments -> reached destination
@@ -397,9 +408,7 @@ class BETMovementBasicModel(BaseMovement):
             if self.agent.model.real_world_delay and self.agent.delay_factor is not None:
                 self.agent.velocity *= self.agent.delay_factor
 
-            # Check if planned charging station is on this segment. The target seg_idx was
-            # already computed during planning, so compare indices (O(1)) instead of scanning
-            # seg[9] (which is empty on the vast majority of segments) on every segment visited.
+            # Check if planned charging station is on this segment by comparing indices for the target seg_idx
             has_station = False
             if seg[9] and seg_idx == self.agent.planned_charging_stop.seg_idx:
                 station_id = self.agent.planned_charging_stop.station_id
@@ -412,19 +421,27 @@ class BETMovementBasicModel(BaseMovement):
                             cpo_segment_proportion = cpo_info[5]
                             has_station = True
                         break
+            # Ensure, destination nodes are registered as a target even if they are not embedded as a station in seg[9]
+            reached_destination = False
             if not has_station:
-                dist_target = seg[5]
+                dist_destination = self.agent.traveled_distance + self.agent.distance_to_destination
+                if dist_destination <= seg[5] + epsilon:
+                    dist_target = dist_destination
+                    reached_destination = True
+                else:
+                    dist_target = seg[5]
 
             # Protect against zero/near-zero remaining distance to avoid dt=0 loops and check for arrival at target
             # Handle end of route case (Destinations or Depots are treated as "Stops" at the end of the last segment)
             remaining = dist_target - self.agent.traveled_distance
-            # if self.agent.unique_id == 367: # or self.agent.unique_id == 402 or self.agent.unique_id == 465 or self.agent.unique_id == 461:
-            #     print(f"BET ID: {self.agent.unique_id}, t remaining: {t_rem}, Time Driving: {self.agent.time_driving}, Time driving day: {self.agent.total_day_driving_time}, Remaining dist: {remaining}, Driven Dist: {self.agent.traveled_distance}, Velocity: {self.agent.velocity:.2f} m/s")
             if remaining <= epsilon:
                 # already at the target: treat as arrival
-                if has_station:
+                if has_station or reached_destination:
                     self.agent.traveled_distance = dist_target
-                    self.agent.route_state[4] = cpo_segment_proportion
+                    if has_station:
+                        self.agent.route_state[4] = cpo_segment_proportion
+                    else:
+                        self.agent.route_state[4] = float((dist_target - seg[4]) / (seg[5] - seg[4])) if (seg[5] - seg[4]) > 0 else 0.0
                     self.agent.velocity = 0.0
                     self.agent.dt_carryover = t_rem
                     self.update_bet_state()
