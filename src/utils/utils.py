@@ -1,10 +1,21 @@
 import ast
+import ctypes
 import json
 from pathlib import Path
 from enum import Enum as PyEnum
 from collections import deque
 import numpy as np
 import pandas as pd
+
+try:
+    _libc = ctypes.CDLL("libc.so.6")
+except OSError:
+    _libc = None
+
+def malloc_trim(pad=0):
+    """Ask glibc to release free arena memory back to the OS (no-op off Linux/glibc)."""
+    if _libc is not None:
+        _libc.malloc_trim(pad)
 
 def find_free_filename(file_path: str) -> Path:
     """
