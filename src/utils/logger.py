@@ -202,7 +202,8 @@ def create_property_log_reporters():
         'destination_location': lambda agent: serialize_array(agent.destination_location),
         # 'acceleration_distribution': lambda agent: serialize_array(agent.vehicle_class.acceleration_distribution),
         'route_segments': lambda agent: serialize_array(agent.route_segments),
-        
+        'route_cpo_info': lambda agent: serialize_array(agent.route_cpo_info),
+
         # 'acceleration_distribution': lambda agent: serialize_array(agent.acceleration_distribution),
 
         # 'route_coordinates': lambda agent: serialize_array(agent.route_coordinates),

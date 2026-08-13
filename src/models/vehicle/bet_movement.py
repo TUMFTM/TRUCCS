@@ -142,9 +142,10 @@ class BETMovementAccelerationModel(BaseMovement):
 
             # Check if planned charging station is on this segment by comparing indices for the target seg_idx
             has_station = False
-            if seg[9] and seg_idx == self.agent.planned_charging_stop.seg_idx:
+            cpo_info_list = self.agent.route_cpo_info.get(seg_idx)
+            if cpo_info_list and seg_idx == self.agent.planned_charging_stop.seg_idx:
                 station_id = self.agent.planned_charging_stop.station_id
-                for cpo_info in seg[9]:
+                for cpo_info in cpo_info_list:
                     if cpo_info[0] == station_id:
                         dist_station = seg[4] + (seg[5] - seg[4]) * cpo_info[5]
                         # If station is still ahead in this segment
@@ -153,7 +154,7 @@ class BETMovementAccelerationModel(BaseMovement):
                             cpo_segment_proportion = cpo_info[5]
                             has_station = True
                         break
-            # Ensure, destination nodes are registered as a target even if they are not embedded as a station in seg[9]
+            # Ensure, destination nodes are registered as a target even if they are not embedded as a station in route_cpo_info
             reached_destination = False
             if not has_station:
                 dist_destination = self.agent.traveled_distance + self.agent.distance_to_destination
@@ -282,9 +283,10 @@ class BETMovementSimpleModel(BaseMovement):
 
             # Check if planned charging station is on this segment by comparing indices for the target seg_idx
             has_station = False
-            if seg[9] and seg_idx == self.agent.planned_charging_stop.seg_idx:
+            cpo_info_list = self.agent.route_cpo_info.get(seg_idx)
+            if cpo_info_list and seg_idx == self.agent.planned_charging_stop.seg_idx:
                 station_id = self.agent.planned_charging_stop.station_id
-                for cpo_info in seg[9]:
+                for cpo_info in cpo_info_list:
                     if cpo_info[0] == station_id:
                         dist_station = seg[4] + (seg[5] - seg[4]) * cpo_info[5]
                         # If station is still ahead in this segment, choose it as target
@@ -293,7 +295,7 @@ class BETMovementSimpleModel(BaseMovement):
                             cpo_segment_proportion = cpo_info[5]
                             has_station = True
                         break
-            # Ensure, destination nodes are registered as a target even if they are not embedded as a station in seg[9]
+            # Ensure, destination nodes are registered as a target even if they are not embedded as a station in route_cpo_info
             reached_destination = False
             if not has_station:
                 dist_destination = self.agent.traveled_distance + self.agent.distance_to_destination
@@ -410,9 +412,10 @@ class BETMovementBasicModel(BaseMovement):
 
             # Check if planned charging station is on this segment by comparing indices for the target seg_idx
             has_station = False
-            if seg[9] and seg_idx == self.agent.planned_charging_stop.seg_idx:
+            cpo_info_list = self.agent.route_cpo_info.get(seg_idx)
+            if cpo_info_list and seg_idx == self.agent.planned_charging_stop.seg_idx:
                 station_id = self.agent.planned_charging_stop.station_id
-                for cpo_info in seg[9]:
+                for cpo_info in cpo_info_list:
                     if cpo_info[0] == station_id:
                         dist_station = seg[4] + (seg[5] - seg[4]) * cpo_info[5]
                         # If station is still ahead in this segment, choose it as target
@@ -421,7 +424,7 @@ class BETMovementBasicModel(BaseMovement):
                             cpo_segment_proportion = cpo_info[5]
                             has_station = True
                         break
-            # Ensure, destination nodes are registered as a target even if they are not embedded as a station in seg[9]
+            # Ensure, destination nodes are registered as a target even if they are not embedded as a station in route_cpo_info
             reached_destination = False
             if not has_station:
                 dist_destination = self.agent.traveled_distance + self.agent.distance_to_destination
