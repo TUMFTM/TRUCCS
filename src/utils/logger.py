@@ -1,3 +1,4 @@
+import array
 import json
 import dataclasses as _dc
 import numpy as np
@@ -87,6 +88,8 @@ class _EnumEncoder(json.JSONEncoder):
             return int(obj)
         if isinstance(obj, np.floating):
             return float(obj)
+        if isinstance(obj, array.array):
+            return list(obj)
         return super().default(obj)
 
 
