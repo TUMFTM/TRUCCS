@@ -201,6 +201,7 @@ class BETMovementAccelerationModel(BaseMovement):
 
             self.agent.velocity, delta_soc, traveled_distance_step = self.agent.vehicle_model.vehicle_model_dt(
                 velocity_is=self.agent.velocity,
+                soc=self.agent.soc,
                 velocity_target=seg_vel,
                 acceleration=acc,
                 elevation_grade=elevation_grade,
@@ -363,6 +364,7 @@ class BETMovementSimpleModel(BaseMovement):
 
             self.agent.velocity, delta_soc, traveled_distance_step = self.agent.vehicle_model.vehicle_model_dt(
                 velocity_is=self.agent.velocity,
+                soc=self.agent.soc,
                 velocity_target=None,
                 acceleration=0.0,
                 elevation_grade=elevation_grade,

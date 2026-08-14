@@ -83,8 +83,17 @@ class VehicleLongitudinalModel:
         return acceleration
     
 
-    def vehicle_model_dt(self, velocity_is, velocity_target=None, acceleration=0.0, elevation_grade=None, dt=1.0):
-        """Calculate change in state of charge (delta_soc) over a timestep dt (s)."""
+    def vehicle_model_dt(self, velocity_is, soc, velocity_target=None, acceleration=0.0, elevation_grade=None, dt=1.0):
+        """Calculate change in state of charge (delta_soc) over a timestep dt (s).
+
+        soc must be the SOC actually applicable at this call -- self.agent.soc for real driving
+        (bet_movement.py), but the caller's own tracked hypothetical SOC when this is evaluating a
+        future point on the route (bet_charging_reachability.py's SimpleModel/AccelerationModel).
+        Reading self.agent.soc unconditionally here would silently use the agent's current SOC even
+        when simulating a point many segments ahead, which is wrong for the regen-braking factor
+        below and for the discharge OCV/resistance curve lookup (in BatteryModelCRate/OCV) that
+        soc_start feeds into.
+        """
         # Disable faulty and extreme elevation grade by clamping to a physically reasonable range
         if elevation_grade is not None:
             elevation_grade = max(-0.25, min(0.25, elevation_grade))
@@ -133,11 +142,11 @@ class VehicleLongitudinalModel:
         if total_force < 0.0:
             # Vehicle is decelerating and can recover energy depending on its current state
             # If SOC is too high, regenerative braking factor is set to zero
-            if self.agent.soc < 0.9:
+            if soc < 0.9:
                 regen_breaking_factor_soc = 1.0
-            elif 0.9 <= self.agent.soc < 0.95:
-                regen_breaking_factor_soc = 19.0 - 20 * self.agent.soc
-            elif self.agent.soc >= 0.95:
+            elif 0.9 <= soc < 0.95:
+                regen_breaking_factor_soc = 19.0 - 20 * soc
+            elif soc >= 0.95:
                 regen_breaking_factor_soc = 0.0
             # If decceleration is too high, regenerative braking factor is set to zero
             if acceleration > -0.6:
@@ -165,7 +174,7 @@ class VehicleLongitudinalModel:
         power_total = power_traction + self.agent.vehicle_class.power_aux_consumers  # Total power in Watts
 
         # c_rate, power_available, delta_soc = self.agent.battery_model.battery_discharging(power_total, dt)
-        c_rate, power_available, delta_soc = self.agent.battery_model.battery_discharging(power_req_total=power_total, soc_start=self.agent.soc, vehicle_velocity=self.agent.velocity, dt=dt, substeps=self.agent.battery_model_substeps)
+        c_rate, power_available, delta_soc = self.agent.battery_model.battery_discharging(power_req_total=power_total, soc_start=soc, vehicle_velocity=velocity_is, dt=dt, substeps=self.agent.battery_model_substeps)
 
 
         # Recalculate velocity change based on available power (accounting for limits)
