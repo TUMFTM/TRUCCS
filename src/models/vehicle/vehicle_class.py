@@ -37,9 +37,20 @@ class VehicleClass:
     # cccv_lpc: Optional[Tuple[float]] = None
     acceleration_distribution: Optional[Tuple[float]] = None
     charging_curve: Optional[Tuple[Callable[[float], float], Callable[[float], float], Callable[[float], float]]] = None  # C-rate vs. SOC, indexed by ChargerType.value (ccs, mcs, lpc)
+    # Raw data backing charging_curve's closures, indexed the same way (by ChargerType.value for
+    # charging_curve_target_c_rate; hull_soc/hull_c_rate are shared across charger types) -- kept
+    # alongside the lambdas rather than only inside their closures so BatteryModelSimple's numba
+    # fast path (battery_model.py) can pass plain arrays/scalars into a jitted function instead of
+    # calling back into Python per substep. See BatteryModelSimple.charging_time_from_power_curve.
+    charging_curve_hull_soc: Optional[NDArray[np.float64]] = None
+    charging_curve_hull_c_rate: Optional[NDArray[np.float64]] = None
+    charging_curve_target_c_rate: Optional[Tuple[float, float, float]] = None
 
     def create_charging_curve(self, hull_soc: NDArray[np.float64], hull_c_rate: NDArray[np.float64]) -> Tuple[Callable[[float], float], Callable[[float], float], Callable[[float], float]]:
         """Build one C-rate-vs-SOC curve per charger type, capped by the shared cell-chemistry hull curve (fastest C-rate the cell chemistry can ever accept, vs. SOC)."""
+        self.charging_curve_hull_soc = hull_soc
+        self.charging_curve_hull_c_rate = hull_c_rate
+        self.charging_curve_target_c_rate = tuple(power_kw / self.battery_energy_netto for power_kw in self.charging_power_max)
         curves = []
         for power_kw in self.charging_power_max:
             target_c_rate = power_kw / self.battery_energy_netto  # kW / kWh = 1/h

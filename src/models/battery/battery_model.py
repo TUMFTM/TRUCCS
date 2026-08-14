@@ -13,6 +13,47 @@ class BatteryModelBase(ABC):
         """Update the agent's state according to this movement strategy"""
         pass
 
+    def charging_time_from_power_curve(self, soc_start, soc_target, charging_power, charger_type, timestep, substeps, soc_threshold, max_time_needed):
+        """Simulate CC-CV charging from soc_start to soc_target by calling self.battery_charging()
+        once per outer timestep, stopping at soc_target (within soc_threshold) or max_time_needed,
+        whichever comes first. Generic fallback usable by any battery model: BETPlanningUtils.
+        charging_time_from_power_curve (bet_planning_utils.py) delegates the actual simulation here
+        so it doesn't need to special-case which battery model is configured. BatteryModelSimple
+        overrides this with a numba-compiled fast path (see _charging_loop_simple below) that fuses
+        this outer loop with battery_charging's own inner substep loop into one compiled call
+        instead of one Python call per outer timestep per inner substep -- this fallback keeps
+        BatteryModelCRate/BatteryModelOCV correct without requiring the same treatment yet.
+
+        Returns (time_needed, charging_power_avg, energy_cum, delta_soc_charging_event)."""
+        if soc_target <= soc_start or max_time_needed <= 0:
+            return 0.0, 0.0, 0.0, 0.0
+
+        time_needed = 0.0
+        soc_running = soc_start
+        energy_cum = 0.0
+        while True:
+            avg_power, _, delta_soc = self.battery_charging(charging_power, soc_running, soc_target, charger_type, timestep, substeps)
+            time_left = max_time_needed - time_needed
+            target_reached = soc_target - (soc_running + delta_soc) <= soc_threshold
+            if target_reached or delta_soc <= 0 or timestep >= time_left:
+                if delta_soc > 0:
+                    fraction = 1.0
+                    if target_reached:
+                        fraction = min(fraction, (soc_target - soc_running) / delta_soc)
+                    if timestep >= time_left:
+                        fraction = min(fraction, max(0.0, time_left) / timestep)
+                else:
+                    fraction = 0.0
+                delta_soc_final = delta_soc * fraction
+                time_needed += timestep * fraction
+                energy_cum += avg_power * timestep * fraction / 3600.0  # Convert Ws to Wh
+                charging_power_avg = energy_cum / time_needed if time_needed > 0 else 0.0
+                delta_soc_charging_event = soc_running + delta_soc_final - soc_start
+                return time_needed, charging_power_avg, energy_cum, delta_soc_charging_event
+            time_needed += timestep
+            soc_running += delta_soc
+            energy_cum += avg_power * timestep / 3600.0
+
 
 # The two _discharge_loop_* functions below are numba-compiled, per-segment-looped counterparts of
 # battery_discharging(power_req_total=None, ...) (approach 1, the empirical velocity-threshold step
@@ -82,7 +123,82 @@ def _discharge_loop_ocv_resistance(soc0, velocity, dt, valid, consumption_urban,
     return cum_soc_start, soc
 
 
+# Numba-compiled fusion of BatteryModelBase.charging_time_from_power_curve's outer while-loop with
+# BatteryModelSimple.battery_charging's inner substep loop: same two-level structure, same formulas,
+# just run once in compiled code instead of once per Python call per outer timestep per inner
+# substep. Must be kept in sync with both if either's formula changes. hull_soc/hull_c_rate/
+# target_c_rate come from VehicleClass.charging_curve_hull_soc/_hull_c_rate/_target_c_rate (see
+# vehicle_class.py) -- the same data the charging_curve[charger_type] lambda closes over, exposed as
+# plain arrays/scalars here because numba's nopython mode can't call back into that lambda or do
+# self.agent.* attribute access (see the _discharge_loop_* comment above for the same reasoning).
+@numba.njit(cache=True)
+def _charging_loop_simple(soc_start, soc_target, station_power_max, target_c_rate, hull_soc, hull_c_rate,
+                           battery_capacity, vehicle_voltage, efficiency_charging, pack_voltage_nom,
+                           timestep, substeps, soc_threshold, max_time_needed):
+    if soc_target <= soc_start or max_time_needed <= 0:
+        return 0.0, 0.0, 0.0, 0.0
+
+    h = timestep / substeps
+    time_needed = 0.0
+    soc_running = soc_start
+    energy_cum = 0.0
+
+    while True:
+        # --- inline BatteryModelSimple.battery_charging for this one outer timestep ---
+        soc = soc_running
+        total_energy = 0.0
+        for _ in range(substeps):
+            c_rate_max = min(target_c_rate, np.interp(soc, hull_soc, hull_c_rate))
+            electric_current_max_c_rate = -c_rate_max * battery_capacity
+            charging_power_max_w = -station_power_max * 1000.0 * efficiency_charging
+            electric_current_max_charging_station = charging_power_max_w / vehicle_voltage
+            battery_current = max(electric_current_max_c_rate, electric_current_max_charging_station)
+            charging_power = -battery_current * pack_voltage_nom
+            delta_soc_sub = -battery_current * h / (battery_capacity * 3600.0)
+            if (soc + delta_soc_sub) - soc_target > 1e-6:
+                delta_soc_sub = soc_target - soc
+            soc += delta_soc_sub
+            total_energy += charging_power * h
+            if soc >= soc_target:
+                break
+        avg_power = abs(total_energy / timestep)
+        delta_soc = soc - soc_running
+        # --- end inline battery_charging ---
+
+        time_left = max_time_needed - time_needed
+        target_reached = soc_target - (soc_running + delta_soc) <= soc_threshold
+        if target_reached or delta_soc <= 0 or timestep >= time_left:
+            if delta_soc > 0:
+                fraction = 1.0
+                if target_reached:
+                    fraction = min(fraction, (soc_target - soc_running) / delta_soc)
+                if timestep >= time_left:
+                    fraction = min(fraction, max(0.0, time_left) / timestep)
+            else:
+                fraction = 0.0
+            delta_soc_final = delta_soc * fraction
+            time_needed += timestep * fraction
+            energy_cum += avg_power * timestep * fraction / 3600.0
+            charging_power_avg = energy_cum / time_needed if time_needed > 0 else 0.0
+            delta_soc_charging_event = soc_running + delta_soc_final - soc_start
+            return time_needed, charging_power_avg, energy_cum, delta_soc_charging_event
+        time_needed += timestep
+        soc_running += delta_soc
+        energy_cum += avg_power * timestep / 3600.0
+
+
 class BatteryModelSimple(BatteryModelBase):
+    def charging_time_from_power_curve(self, soc_start, soc_target, charging_power, charger_type, timestep, substeps, soc_threshold, max_time_needed):
+        vehicle_class = self.agent.vehicle_class
+        battery_capacity = vehicle_class.battery_energy_netto / vehicle_class.vehicle_voltage * 1000.0  # in Ah
+        return _charging_loop_simple(
+            soc_start, soc_target, charging_power,
+            vehicle_class.charging_curve_target_c_rate[charger_type.value],
+            vehicle_class.charging_curve_hull_soc, vehicle_class.charging_curve_hull_c_rate,
+            battery_capacity, vehicle_class.vehicle_voltage, vehicle_class.efficiency_charging,
+            self.agent.battery_class.pack_voltage_nom,
+            timestep, substeps, soc_threshold, max_time_needed)
+
     def battery_charging(self, station_power_max, soc_start, soc_goal, charger_type, dt, substeps):
         """Vehicle gives maximum C-rate depending on the current SOC. Charging for one timestep and return average power, C-rate, and SOC delta."""
         h = dt / substeps
@@ -169,7 +285,89 @@ class BatteryModelSimple(BatteryModelBase):
 
 
 
+# Numba-compiled fusion of BatteryModelBase.charging_time_from_power_curve's outer while-loop with
+# BatteryModelCRate.battery_charging's inner substep loop -- same reasoning as _charging_loop_simple
+# above. ocv_soc/ocv_v/res_soc/res_ohm are battery_class.ocv_charge/resistance_internal columns 0/1
+# (the charging columns; column 2 of resistance_internal is the discharge one, used by
+# _discharge_loop_ocv_resistance instead).
+@numba.njit(cache=True)
+def _charging_loop_crate(soc_start, soc_target, station_power_max, target_c_rate, hull_soc, hull_c_rate,
+                          battery_capacity, efficiency_charging, ocv_soc, ocv_v, res_soc, res_ohm,
+                          pack_voltage_max, timestep, substeps, soc_threshold, max_time_needed):
+    if soc_target <= soc_start or max_time_needed <= 0:
+        return 0.0, 0.0, 0.0, 0.0
+
+    h = timestep / substeps
+    time_needed = 0.0
+    soc_running = soc_start
+    energy_cum = 0.0
+
+    while True:
+        # --- inline BatteryModelCRate.battery_charging for this one outer timestep ---
+        soc = soc_running
+        total_energy = 0.0
+        for _ in range(substeps):
+            c_rate_max = min(target_c_rate, np.interp(soc, hull_soc, hull_c_rate))
+            electric_current_max_c_rate = -c_rate_max * battery_capacity
+            ocv = np.interp(soc, ocv_soc, ocv_v)
+            resistance_internal = np.interp(soc, res_soc, res_ohm)
+            charging_power_max = -station_power_max * 1000.0 * efficiency_charging
+            discriminant = ocv ** 2 - 4.0 * charging_power_max * resistance_internal
+            electric_current_max_charging_station = (ocv - np.sqrt(discriminant)) / (2.0 * resistance_internal)
+            pack_voltage = ocv - electric_current_max_charging_station * resistance_internal
+            if pack_voltage > pack_voltage_max:
+                pack_voltage = pack_voltage_max
+                electric_current_max_charging_station = (ocv - pack_voltage) / resistance_internal
+            battery_current = max(electric_current_max_c_rate, electric_current_max_charging_station)
+            pack_voltage = ocv - battery_current * resistance_internal
+            charging_power = -pack_voltage * battery_current
+            delta_soc_sub = -battery_current * h / (battery_capacity * 3600.0)
+            if (soc + delta_soc_sub) - soc_target > 1e-6:
+                delta_soc_sub = soc_target - soc
+            soc += delta_soc_sub
+            total_energy += charging_power * h
+            if soc >= soc_target:
+                break
+        avg_power = abs(total_energy / timestep)
+        delta_soc = soc - soc_running
+        # --- end inline battery_charging ---
+
+        time_left = max_time_needed - time_needed
+        target_reached = soc_target - (soc_running + delta_soc) <= soc_threshold
+        if target_reached or delta_soc <= 0 or timestep >= time_left:
+            if delta_soc > 0:
+                fraction = 1.0
+                if target_reached:
+                    fraction = min(fraction, (soc_target - soc_running) / delta_soc)
+                if timestep >= time_left:
+                    fraction = min(fraction, max(0.0, time_left) / timestep)
+            else:
+                fraction = 0.0
+            delta_soc_final = delta_soc * fraction
+            time_needed += timestep * fraction
+            energy_cum += avg_power * timestep * fraction / 3600.0
+            charging_power_avg = energy_cum / time_needed if time_needed > 0 else 0.0
+            delta_soc_charging_event = soc_running + delta_soc_final - soc_start
+            return time_needed, charging_power_avg, energy_cum, delta_soc_charging_event
+        time_needed += timestep
+        soc_running += delta_soc
+        energy_cum += avg_power * timestep / 3600.0
+
+
 class BatteryModelCRate(BatteryModelBase):
+    def charging_time_from_power_curve(self, soc_start, soc_target, charging_power, charger_type, timestep, substeps, soc_threshold, max_time_needed):
+        vehicle_class = self.agent.vehicle_class
+        battery_class = self.agent.battery_class
+        return _charging_loop_crate(
+            soc_start, soc_target, charging_power,
+            vehicle_class.charging_curve_target_c_rate[charger_type.value],
+            vehicle_class.charging_curve_hull_soc, vehicle_class.charging_curve_hull_c_rate,
+            battery_class.battery_capacity, vehicle_class.efficiency_charging,
+            np.ascontiguousarray(battery_class.ocv_charge[:, 0]), np.ascontiguousarray(battery_class.ocv_charge[:, 1]),
+            np.ascontiguousarray(battery_class.resistance_internal[:, 0]), np.ascontiguousarray(battery_class.resistance_internal[:, 1]),
+            battery_class.pack_voltage_max,
+            timestep, substeps, soc_threshold, max_time_needed)
+
     def battery_charging(self, station_power_max, soc_start, soc_goal, charger_type, dt, substeps):
         """Vehicle gives maximum C-rate depending on the current SOC. Charging station power limits are taking into account via OCV (CC-CV charging) curve.
         Charging for one timestep and return average power, C-rate, and SOC delta."""
@@ -288,7 +486,88 @@ class BatteryModelCRate(BatteryModelBase):
 
 
 
+# Numba-compiled fusion of BatteryModelBase.charging_time_from_power_curve's outer while-loop with
+# BatteryModelOCV.battery_charging's inner substep loop -- same reasoning as _charging_loop_simple
+# above. vehicle_power_max is vehicle_class.charging_power_max[charger_type] with the
+# lpc-uses-ccs-curve remap already resolved by the caller (BatteryModelOCV.charging_time_from_power_curve),
+# since that remap only needs to happen once per call, not once per substep, and numba doesn't need
+# to know about the ChargerType enum at all to do it.
+@numba.njit(cache=True)
+def _charging_loop_ocv(soc_start, soc_target, station_power_max, vehicle_power_max, efficiency_charging,
+                        ocv_soc, ocv_v, res_soc, res_ohm, pack_voltage_max, battery_capacity,
+                        timestep, substeps, soc_threshold, max_time_needed):
+    if soc_target <= soc_start or max_time_needed <= 0:
+        return 0.0, 0.0, 0.0, 0.0
+
+    h = timestep / substeps
+    time_needed = 0.0
+    soc_running = soc_start
+    energy_cum = 0.0
+    charging_power_max = -min(vehicle_power_max, station_power_max) * 1000.0 * efficiency_charging
+
+    while True:
+        # --- inline BatteryModelOCV.battery_charging for this one outer timestep ---
+        soc = soc_running
+        total_energy = 0.0
+        for _ in range(substeps):
+            ocv = np.interp(soc, ocv_soc, ocv_v)
+            resistance_internal = np.interp(soc, res_soc, res_ohm)
+            discriminant = ocv ** 2 - 4.0 * charging_power_max * resistance_internal
+            battery_current = (ocv - np.sqrt(discriminant)) / (2.0 * resistance_internal)
+            pack_voltage = ocv - battery_current * resistance_internal
+            if pack_voltage > pack_voltage_max:
+                pack_voltage = pack_voltage_max
+                battery_current = (ocv - pack_voltage) / resistance_internal
+                charging_power = pack_voltage * battery_current
+            else:
+                charging_power = charging_power_max
+            charging_power = -charging_power
+            delta_soc_sub = -battery_current * h / (battery_capacity * 3600.0)
+            if (soc + delta_soc_sub) - soc_target > 1e-6:
+                delta_soc_sub = soc_target - soc
+            soc += delta_soc_sub
+            total_energy += charging_power * h
+            if soc >= soc_target:
+                break
+        avg_power = abs(total_energy / timestep)
+        delta_soc = soc - soc_running
+        # --- end inline battery_charging ---
+
+        time_left = max_time_needed - time_needed
+        target_reached = soc_target - (soc_running + delta_soc) <= soc_threshold
+        if target_reached or delta_soc <= 0 or timestep >= time_left:
+            if delta_soc > 0:
+                fraction = 1.0
+                if target_reached:
+                    fraction = min(fraction, (soc_target - soc_running) / delta_soc)
+                if timestep >= time_left:
+                    fraction = min(fraction, max(0.0, time_left) / timestep)
+            else:
+                fraction = 0.0
+            delta_soc_final = delta_soc * fraction
+            time_needed += timestep * fraction
+            energy_cum += avg_power * timestep * fraction / 3600.0
+            charging_power_avg = energy_cum / time_needed if time_needed > 0 else 0.0
+            delta_soc_charging_event = soc_running + delta_soc_final - soc_start
+            return time_needed, charging_power_avg, energy_cum, delta_soc_charging_event
+        time_needed += timestep
+        soc_running += delta_soc
+        energy_cum += avg_power * timestep / 3600.0
+
+
 class BatteryModelOCV(BatteryModelBase):
+    def charging_time_from_power_curve(self, soc_start, soc_target, charging_power, charger_type, timestep, substeps, soc_threshold, max_time_needed):
+        vehicle_class = self.agent.vehicle_class
+        battery_class = self.agent.battery_class
+        resolved_charger_type = ChargerType.ccs if charger_type == ChargerType.lpc else charger_type
+        return _charging_loop_ocv(
+            soc_start, soc_target, charging_power,
+            vehicle_class.charging_power_max[resolved_charger_type.value], vehicle_class.efficiency_charging,
+            np.ascontiguousarray(battery_class.ocv_charge[:, 0]), np.ascontiguousarray(battery_class.ocv_charge[:, 1]),
+            np.ascontiguousarray(battery_class.resistance_internal[:, 0]), np.ascontiguousarray(battery_class.resistance_internal[:, 1]),
+            battery_class.pack_voltage_max, battery_class.battery_capacity,
+            timestep, substeps, soc_threshold, max_time_needed)
+
     def battery_charging(self, station_power_max, soc_start, soc_goal, charger_type, dt, substeps):
         """Simulate CC-CV charging for one timestep and return average power, C-rate, and SOC delta."""
         h = dt / substeps
