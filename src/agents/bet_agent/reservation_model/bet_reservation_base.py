@@ -13,7 +13,7 @@ class BETReservationBase(ABC):
         self.model = agent.model
         self.agent = agent
         self.bet_planning_utils = BETPlanningUtils(agent)
-        self._pending_generator = None
+        self.pending_generator = None
 
     @abstractmethod
     def manage_reservation(self, planning_start_route_state=None, planning_start_soc=None, planning_time_horizon=None, battery_energy=None):

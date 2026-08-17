@@ -1,11 +1,13 @@
 import sys
 import os
+import re
 import argparse
 import subprocess
+import threading
 from pathlib import Path
 import yaml
 import pandas as pd
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from tqdm import tqdm
 
 
@@ -55,7 +57,7 @@ def write_run_config(base_config_path: Path, outdir: Path, params: dict, overrid
         for key, val in overrides.items():
             cfg[key] = str(val)
 
-    log_keys = ["bet_state_log", "cpo_state_log", "bet_property_log", "cpo_property_log", "model_log"]
+    log_keys = ["bet_state_log", "cpo_state_log", "parking_state_log", "bet_property_log", "cpo_property_log", "parking_property_log", "model_log", "day_activity_log"]
     for k in log_keys:
         if k in cfg:
             try:
@@ -102,33 +104,95 @@ def deep_update(base: dict, updates: dict):
             base[key] = val
 
 
-def run_one(python_exe: str, main_script: Path, cfg_path: Path, outdir: Path, timeout: int = None):
+# main.py reports its own progress via tqdm (e.g. "Running model...:  42%|..."), which writes
+# each update terminated with '\r' rather than '\n'. Matched against the raw byte stream so a
+# run's progress bar can be driven off main.py's own step counter instead of guessing.
+_PROGRESS_RE = re.compile(rb"(\d{1,3})%\|")
+
+
+def run_one(python_exe: str, main_script: Path, cfg_path: Path, outdir: Path, timeout: int = None, progress_cb=None):
     log_path = outdir / "run.log"
+    repo_root = main_script.parent.parent
+    proc = None
     try:
-        with open(log_path, "wb") as lf:
-            repo_root = main_script.parent.parent
-            subprocess.run(
-                [python_exe, str(main_script), "--config", str(cfg_path)],
-                cwd=str(repo_root),
-                stdout=lf,
-                stderr=subprocess.STDOUT,
-                check=True,
-                timeout=timeout,
-            )
-        return (cfg_path, 0)
-    except subprocess.CalledProcessError as e:
-        return (cfg_path, e.returncode)
-    except subprocess.TimeoutExpired:
-        return (cfg_path, -2)
+        proc = subprocess.Popen(
+            [python_exe, str(main_script), "--config", str(cfg_path)],
+            cwd=str(repo_root),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+
+        def _stream():
+            buf = b""
+            with open(log_path, "wb") as lf:
+                while True:
+                    chunk = proc.stdout.read(1024)
+                    if not chunk:
+                        break
+                    lf.write(chunk)
+                    if progress_cb is not None:
+                        buf += chunk
+                        *complete, buf = re.split(rb"[\r\n]", buf)
+                        for piece in complete:
+                            match = _PROGRESS_RE.search(piece)
+                            if match:
+                                progress_cb(int(match.group(1)))
+
+        reader = threading.Thread(target=_stream, daemon=True)
+        reader.start()
+        try:
+            proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            reader.join(timeout=5)
+            return (cfg_path, -2)
+        reader.join()
+        return (cfg_path, 0 if proc.returncode == 0 else proc.returncode)
     except Exception:
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+            proc.wait()
         return (cfg_path, -3)
+
+
+class RunProgressBars:
+    """Keeps one tqdm progress bar per concurrently-running simulation, in addition to the
+    overall bar, by handing out a fixed pool of terminal-line "slots" (one per worker)."""
+
+    def __init__(self, n_slots: int):
+        self._lock = threading.Lock()
+        self._free_slots = list(range(n_slots))
+        self._bars = {}
+
+    def acquire(self, run_name: str) -> int:
+        with self._lock:
+            slot = self._free_slots.pop(0)
+            bar = tqdm(total=100, position=slot + 1, desc=f"[{run_name}]", leave=False,
+                       bar_format="{desc}: {percentage:3.0f}%|{bar}|")
+            self._bars[run_name] = bar
+        return slot
+
+    def update(self, run_name: str, percent: int) -> None:
+        with self._lock:
+            bar = self._bars.get(run_name)
+            if bar is not None:
+                bar.n = min(percent, 100)
+                bar.refresh()
+
+    def release(self, run_name: str, slot: int) -> None:
+        with self._lock:
+            bar = self._bars.pop(run_name, None)
+            if bar is not None:
+                bar.close()
+            self._free_slots.append(slot)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-config", required=True, help="Base YAML config path")
     parser.add_argument("--param-file", required=True, help="CSV or YAML with parameter sets")
-    parser.add_argument("--output-root", default="/mnt/e/codebase/bet-operation/output", help="Root output folder for runs")
+    parser.add_argument("--output-root", default=str(Path(__file__).parents[1] / "output"), help="Root output folder for runs")
     parser.add_argument("--python", default=sys.executable, help="Python executable")
     parser.add_argument("--main-script", default=str(Path(__file__).parents[1] / "src" / "main.py"), help="Path to main.py")
     parser.add_argument("--workers", type=int, default=2, help="Parallel workers (default 2)")
@@ -136,14 +200,23 @@ def main():
     parser.add_argument("--input-dir", required=True, help="Local directory containing input files (cpo_list, bet_list, etc.)")
     args = parser.parse_args()
 
-    base_config = Path(args.base_config)
-    param_file = Path(args.param_file)
-    main_script = Path(args.main_script)
-    output_root = Path(args.output_root)
-    input_dir = Path(args.input_dir)
+    # Resolve all path arguments to absolute paths against the invocation cwd *before* changing
+    # directory below, so they stay correct regardless of where the script was launched from.
+    base_config = Path(args.base_config).resolve()
+    param_file = Path(args.param_file).resolve()
+    main_script = Path(args.main_script).resolve()
+    output_root = Path(args.output_root).resolve()
+    input_dir = Path(args.input_dir).resolve()
 
     if not input_dir.is_dir():
         sys.exit(f"--input-dir '{input_dir}' does not exist or is not a directory.")
+
+    # main.py's subprocess is always launched with cwd=repo_root (see run_one), so any relative
+    # path inside the base config (truck_profiles_path, battery_profiles_path, ...) is resolved
+    # against repo_root there. Match that here so write_vehicle_config resolves the same paths
+    # the same way, regardless of the directory this script itself was invoked from.
+    repo_root = main_script.parent.parent
+    os.chdir(repo_root)
 
     df = read_param_file(param_file)
     if df.shape[1] == 0:
@@ -153,7 +226,7 @@ def main():
     with open(base_config, "r") as f:
         base_cfg_data = yaml.safe_load(f)
 
-    input_keys = ["cpo_list", "bet_list"]
+    input_keys = ["cpo_list", "bet_list", "parking_list"]
 
     local_inputs = {}
     for key in input_keys:
@@ -166,24 +239,41 @@ def main():
         local_inputs[key] = local_path
         print(f"Using local input '{key}': {local_path}")
 
-    futures_map = {}
-    with ProcessPoolExecutor(max_workers=args.workers) as ex:
-        # vehicle_profile is assigned at simulation init from vehicle_profile_shares, not
-        # baked into bet_list.parquet anymore, so read the profile set from the base config.
-        vehicle_profiles = set(base_cfg_data.get("vehicle_profile_shares", {}).keys())
+    # vehicle_profile is assigned at simulation init from vehicle_profile_shares, not
+    # baked into bet_list.parquet anymore, so read the profile set from the base config.
+    vehicle_profiles = set(base_cfg_data.get("vehicle_profile_shares", {}).keys())
 
+    # A per-run simulation is mostly the parent process waiting on a subprocess, so a thread
+    # pool (rather than a process pool) is enough parallelism and lets every run's progress bar
+    # live in the same terminal, positioned under the overall bar.
+    progress_bars = RunProgressBars(args.workers)
+
+    def run_row(idx, row):
+        run_name = str(idx)
+        outdir = prepare_outdir(output_root, run_name)
+        cfg_path = write_run_config(base_config, outdir, row, overrides=local_inputs)
+        write_vehicle_config(base_config, outdir, row, vehicle_profiles)
+        slot = progress_bars.acquire(run_name)
+        try:
+            cfg_path, rc = run_one(
+                args.python, main_script, cfg_path, outdir, args.timeout,
+                progress_cb=lambda pct: progress_bars.update(run_name, pct),
+            )
+        finally:
+            progress_bars.release(run_name, slot)
+        return run_name, cfg_path, rc
+
+    futures_map = {}
+    with ThreadPoolExecutor(max_workers=args.workers) as ex:
         for idx, row in df.iterrows():
-            run_name = str(idx)
-            outdir = prepare_outdir(output_root, run_name)
-            cfg_path = write_run_config(base_config, outdir, row, overrides=local_inputs)
-            write_vehicle_config(base_config, outdir, row, vehicle_profiles)
-            fut = ex.submit(run_one, args.python, main_script, cfg_path, outdir, args.timeout)
-            futures_map[fut] = run_name
+            fut = ex.submit(run_row, idx, row)
+            futures_map[fut] = str(idx)
 
         total = len(futures_map)
-        for fut in tqdm(as_completed(futures_map), total=total, desc="Simulations"):
-            cfg_path, rc = fut.result()
-            run_name = futures_map[fut]
+        overall = tqdm(total=total, desc="Simulations", position=0)
+        for fut in as_completed(futures_map):
+            run_name, cfg_path, rc = fut.result()
+            overall.update(1)
             if rc == 0:
                 print(f"[{run_name}] finished successfully -> {cfg_path.parent}")
             elif rc == -2:
@@ -192,6 +282,7 @@ def main():
                 print(f"[{run_name}] unexpected error -> {cfg_path.parent}")
             else:
                 print(f"[{run_name}] failed (rc={rc}) -> {cfg_path.parent}")
+        overall.close()
 
 
 if __name__ == "__main__":
