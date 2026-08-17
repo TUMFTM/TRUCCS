@@ -8,7 +8,7 @@ import pandas as pd
 import geopandas as gpd
 import pyarrow.parquet as pq
 import pyarrow as pa
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Point, MultiPoint
 from pyproj import Transformer
 from datetime import datetime, timedelta
 import time
@@ -47,12 +47,23 @@ from src.utils.find_cpo_along_route import find_charging_stations_along_route, b
 
 
 """BET"""
-def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastructure, df_truck_tours, df_parkings): #em_trq, em_rpm, powertrain_efficiency):
+def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastructure, df_truck_tours, df_parkings, gdf_sim_geoseries, agent_id_start=0, writer_state=None): #em_trq, em_rpm, powertrain_efficiency):
     """
     Create BET agent dataframe with routes from GraphHopper
-    
+
     No local graph needed - GraphHopper on workstation has full Europe OSM data
+
+    agent_id_start/writer_state let this be called repeatedly (e.g. once per resampling round
+    when tours get rejected post-truncation - see the __main__ retry loop) while continuing
+    agent_id numbering and appending to the same output Parquet file instead of overwriting it.
+    writer_state is a small mutable dict ({'writer': pq.ParquetWriter | None}) shared across calls;
+    pass the same dict on every round and close writer_state['writer'] yourself once all rounds
+    are done. Returns (agent_id_end, n_rejected): the next free agent_id, and how many input tours
+    were dropped (unroutable, or too short once truncated for a too-long intermediate excursion
+    outside the simulation area) so the caller can decide whether to resample replacements.
     """
+    if writer_state is None:
+        writer_state = {'writer': None}
     
     
     # ## Powertrain properties -> Not needed at the moment
@@ -131,7 +142,20 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
     enable_elevation_data = params.get('enable_elevation_data', False)
     calculate_detour = params.get('calculate_detour', True)
     calculate_detour_parking_lots = params.get('calculate_detour_parking_lots', False)
-    
+    # Simplified for find_longest_inarea_stretch only: the state-border geometry this comes from
+    # has ~159k vertices, and area_boundary.intersection()/area_poly.contains() would otherwise
+    # run against that full resolution for every single route - real cost across the whole
+    # population when max_intermediate_area_excursion_km only needs km-scale precision anyway.
+    # A 500m tolerance cuts that to ~1.4k vertices with no meaningful effect on which routes get
+    # flagged. Kept local to this function; nothing else uses simulation_area_poly here.
+    simulation_area_poly = gdf_sim_geoseries.iloc[0].simplify(500)
+    area_boundary = simulation_area_poly.boundary
+    max_intermediate_excursion_m = params.get('max_intermediate_area_excursion_km', 200) * 1000
+    # Same offsets applied to the route's overall entry/exit in model_initialization_bet_traffic.py -
+    # see find_longest_inarea_stretch's docstring for why they're applied to intermediate crossings too.
+    boundary_offset_before_entry_m = params.get('boundary_offset_before_entry_m', 0.0)
+    boundary_offset_after_exit_m = params.get('boundary_offset_after_exit_m', 0.0)
+
     # Initialize GraphHopper router once
     graphhopper_router = GraphHopperRouter(
         base_url=graphhopper_url, 
@@ -199,8 +223,30 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
             parking_reachability_forth = None
             parking_reachability_back = None
             parking_lots_np = None
-        
-    
+
+        # Worker pool for process_single_route, created once for the whole run (reused across
+        # every chunk below) with an initializer instead of per-task args: station_reachability_
+        # forth/back (and everything else here) are identical for every route in this run, so
+        # shipping them into each worker once via initargs - rather than pickling them into
+        # process_args on every single task - cuts what used to be O(total_tours) copies of these
+        # (potentially large) structures down to O(n_workers). See process_single_route/
+        # _init_route_worker.
+        route_executor = ProcessPoolExecutor(
+            max_workers=n_workers,
+            initializer=_init_route_worker,
+            initargs=(
+                transformer, transformer_reverse, stations_np, parking_lots_np,
+                enable_elevation_data, station_reachability_forth, station_reachability_back,
+                parking_reachability_forth, parking_reachability_back, graphhopper_router,
+                calculate_detour, calculate_detour_parking_lots, max_detour_time,
+                max_detour_time_parking_lot, multiple_route_alternatives,
+                simulation_area_poly, area_boundary, max_intermediate_excursion_m,
+                boundary_offset_before_entry_m, boundary_offset_after_exit_m,
+            )
+        )
+    else:
+        route_executor = None
+
     # Process in chunks to manage memory
     # chunk_size = params.get('bet_initialization_chunk_size', 5000)
     total_tours = len(df_truck_tours)
@@ -214,7 +260,8 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
     os.makedirs(temp_dir, exist_ok=True)
     chunk_files = []
     valid_tour_indices = []
-    
+    n_rejected = 0
+
     for chunk_idx in range(n_chunks):
         start_idx = chunk_idx * batch_size
         end_idx = min((chunk_idx + 1) * batch_size, total_tours)
@@ -246,12 +293,17 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
         routable_mask = routes_list_chunk['route_success']
         df_chunk_valid = df_chunk[routable_mask].reset_index(drop=False)
         routes_list_chunk_valid = routes_list_chunk[routable_mask].reset_index(drop=True)
+        # Unroutable tours are rejected same as ones that fail the length re-check below, so
+        # they get resampled too (see the __main__ retry loop) instead of silently shrinking
+        # the population the way this used to.
+        n_rejected += int((~routable_mask).sum())
 
         # Store original indices for later filtering (convert chunk-relative to global)
         global_indices = (df_chunk_valid['index'] + start_idx).tolist()
-        valid_tour_indices.extend(global_indices)
+        # Not extended into valid_tour_indices yet - only rows that also survive the
+        # post-truncation min_route_distance/min_route_distance_total re-check below are kept.
         # df_chunk_valid = df_chunk_valid.drop(columns=['index'])
-        
+
         # Extract routing results
         # With multiple alternatives, route_coordinates is [[alt1_coords, alt2_coords, ...], ...]
         # Without alternatives, route_coordinates is a flat list of coordinate points
@@ -290,44 +342,85 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
 
             print(tick(f"Processing route segments with GraphHopper using {n_workers} workers..."))
 
-            # Prepare arguments for parallel processing: pass required objects per task (no initializer)
+            # Per-task args now only carry what actually varies per route - everything constant
+            # across the whole run lives in each worker's _worker_ctx (see route_executor's
+            # initializer above / _init_route_worker).
             process_args = [
-                (
-                    transformer,
-                    transformer_reverse,
-                    idx,
-                    routes_list_chunk_valid.iloc[idx].to_dict(),
-                    stations_np,
-                    parking_lots_np,
-                    enable_elevation_data,
-                    station_reachability_forth,
-                    station_reachability_back,
-                    parking_reachability_forth,
-                    parking_reachability_back,
-                    graphhopper_router,
-                    calculate_detour,
-                    calculate_detour_parking_lots,
-                    max_detour_time,
-                    max_detour_time_parking_lot,
-                    multiple_route_alternatives,
-                )
+                (idx, routes_list_chunk_valid.iloc[idx].to_dict())
                 for idx in range(len(routes_list_chunk_valid))
             ]
 
-            # Process routes in parallel without initializer (objects passed per task)
-            with ProcessPoolExecutor(max_workers=n_workers) as executor:
-                results = list(tqdm(
-                    executor.map(process_single_route, process_args),
-                    total=len(process_args),
-                    desc=f"Processing routes (chunk {chunk_idx + 1}/{n_chunks})"
-                ))
+            results = list(tqdm(
+                route_executor.map(process_single_route, process_args),
+                total=len(process_args),
+                desc=f"Processing routes (chunk {chunk_idx + 1}/{n_chunks})"
+            ))
 
             # Sort results by index and extract processed segments
             results.sort(key=lambda x: x[0])
             chunk_route_segments = [result[1] for result in results]
+            # None/0.0 for a row unless find_longest_inarea_stretch reduced it to a single in-area
+            # stretch (see process_single_route) - the truncated_*/extra_dist_*_m fields then
+            # override that row's route_length_m/origin+destination_location/distance_before_entry+
+            # distance_after_exit below instead of the untruncated GraphHopper values.
+            chunk_truncated_lengths = [result[3] for result in results]
+            chunk_truncated_destinations = [result[4] for result in results]
+            chunk_truncated_origins = [result[5] for result in results]
+            chunk_extra_before = [result[6] for result in results]
+            chunk_extra_after = [result[7] for result in results]
         else:
             chunk_route_segments = [routes_list_chunk_valid.at[idx, 'route_segments'] for idx in range(len(routes_list_chunk_valid))]
-        # Save minimal chunk results to disk (origin/destination coords, route length, route segments)
+            chunk_truncated_lengths = [None] * len(routes_list_chunk_valid)
+            chunk_truncated_destinations = [None] * len(routes_list_chunk_valid)
+            chunk_truncated_origins = [None] * len(routes_list_chunk_valid)
+            chunk_extra_before = [0.0] * len(routes_list_chunk_valid)
+            chunk_extra_after = [0.0] * len(routes_list_chunk_valid)
+
+        # Re-check min_route_distance/min_route_distance_total against each tour's *final*
+        # length/before/after: unchanged for rows find_longest_inarea_stretch didn't touch, or
+        # the shorter in-area length plus the original distance_before_entry/distance_after_exit
+        # with the newly-excluded stretch folded in (see process_single_route) for rows it did.
+        # Rows that no longer clear the thresholds are dropped here instead of written out, and
+        # reported back via n_rejected so the caller can resample replacements (see the __main__
+        # retry loop).
+        dist_before_chunk = df_chunk_valid['dist_before_entry'].tolist()
+        dist_after_chunk = df_chunk_valid['dist_after_exit'].tolist()
+        min_route_distance_m = params['min_route_distance'] * 1000
+        min_route_distance_total_m = params['min_route_distance_total'] * 1000
+
+        final_before_chunk = []
+        final_after_chunk = []
+        keep_mask = []
+        for idx in range(len(routes_list_chunk_valid)):
+            truncated_len = chunk_truncated_lengths[idx]
+            if truncated_len is not None:
+                chunk_route_lengths_m[idx] = truncated_len
+                chunk_origin_locations[idx] = chunk_truncated_origins[idx]
+                chunk_destination_locations[idx] = chunk_truncated_destinations[idx]
+                final_before = dist_before_chunk[idx] + chunk_extra_before[idx]
+                final_after = dist_after_chunk[idx] + chunk_extra_after[idx]
+            else:
+                final_before = dist_before_chunk[idx]
+                final_after = dist_after_chunk[idx]
+            final_before_chunk.append(final_before)
+            final_after_chunk.append(final_after)
+            total_len = final_before + chunk_route_lengths_m[idx] + final_after
+            keep_mask.append(chunk_route_lengths_m[idx] >= min_route_distance_m and total_len >= min_route_distance_total_m)
+
+        n_rejected += sum(1 for k in keep_mask if not k)
+        global_indices = [g for g, k in zip(global_indices, keep_mask) if k]
+        valid_tour_indices.extend(global_indices)
+        chunk_origin_locations = [v for v, k in zip(chunk_origin_locations, keep_mask) if k]
+        chunk_destination_locations = [v for v, k in zip(chunk_destination_locations, keep_mask) if k]
+        chunk_route_lengths_m = [v for v, k in zip(chunk_route_lengths_m, keep_mask) if k]
+        chunk_route_segments = [v for v, k in zip(chunk_route_segments, keep_mask) if k]
+        final_before_chunk = [v for v, k in zip(final_before_chunk, keep_mask) if k]
+        final_after_chunk = [v for v, k in zip(final_after_chunk, keep_mask) if k]
+
+        # Save minimal chunk results to disk (origin/destination coords, route length, route
+        # segments, and the final distance_before_entry/distance_after_exit reflecting any
+        # in-area-stretch reduction, since those can no longer be recovered from the original
+        # per-tour dist_before_entry/dist_after_exit alone once a tour has been truncated)
         chunk_orig_indices = global_indices
         chunk_df = pd.DataFrame({
             'orig_index': chunk_orig_indices,
@@ -336,6 +429,8 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
             'dest_lon': [c[0] for c in chunk_destination_locations],
             'dest_lat': [c[1] for c in chunk_destination_locations],
             'route_length_m': chunk_route_lengths_m,
+            'dist_before_entry_final': final_before_chunk,
+            'dist_after_exit_final': final_after_chunk,
             'route_segments_json': [json.dumps(s) for s in chunk_route_segments]
         })
         chunk_file = os.path.join(temp_dir, f'bet_chunk_{chunk_idx}.parquet')
@@ -347,7 +442,10 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
             del gdf_routes, results, process_args
         del df_chunk, df_routing_coords, df_chunk_valid, routable_mask, routes_list_chunk, routes_list_chunk_valid, chunk_df
         gc.collect()
-    
+
+    if route_executor is not None:
+        route_executor.shutdown()
+
     # Filter df_truck_tours to only valid (routable) tours
     df_truck_tours = df_truck_tours.loc[valid_tour_indices].reset_index(drop=True)
     number_bet = len(df_truck_tours)
@@ -366,12 +464,13 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
     payload = df_truck_tours['payload'].astype(float).to_numpy()
     velocity_avg = df_truck_tours['velocity_avg'].astype(float).to_numpy()  # m/s
     start_time = df_truck_tours['start_time'].tolist()
-    distance_before_entry = df_truck_tours['dist_before_entry'].tolist()
-    distance_after_exit = df_truck_tours['dist_after_exit'].tolist()
+    # distance_before_entry/distance_after_exit are NOT read from df_truck_tours here - each
+    # chunk file already carries the final, per-tour values (dist_before_entry_final/
+    # dist_after_exit_final), which fold in any in-area-stretch reduction (see create_bet_df's
+    # chunk loop above / process_single_route); the original df_truck_tours columns alone can't
+    # reflect that for a truncated tour.
 
-    parquet_writer = None
-    first_write = True
-    global_agent_counter = 0
+    global_agent_counter = agent_id_start
 
     for chunk_file in chunk_files:
         cdf = pd.read_parquet(chunk_file)
@@ -394,43 +493,44 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
             'start_time': [start_time[pos] for pos in positions],
             'origin_location': list(zip(cdf['origin_lon'].tolist(), cdf['origin_lat'].tolist())),
             'destination_location': list(zip(cdf['dest_lon'].tolist(), cdf['dest_lat'].tolist())),
-            'distance_before_entry': [distance_before_entry[pos] for pos in positions],
-            'distance_after_exit': [distance_after_exit[pos] for pos in positions],
+            'distance_before_entry': cdf['dist_before_entry_final'].tolist(),
+            'distance_after_exit': cdf['dist_after_exit_final'].tolist(),
             'route_segments': cdf['route_segments_json'].tolist(),
             'distance_to_destination': cdf['route_length_m'].tolist(),
             'velocity_avg': [velocity_avg[pos] for pos in positions],
             'payload': [payload[pos] for pos in positions],
         })
 
-        # Write or append to Parquet
+        # Write or append to Parquet. writer_state is shared across repeated create_bet_df calls
+        # (one per resampling round - see the __main__ retry loop) so agent rows from every round
+        # land in the same file; the caller closes writer_state['writer'] once all rounds are done.
         table = pa.Table.from_pandas(df_chunk_out)
-        if first_write:
-            parquet_writer = pq.ParquetWriter(output_file, table.schema, compression='snappy')
-            parquet_writer.write_table(table)
-            first_write = False
-        else:
-            parquet_writer.write_table(table)
+        if writer_state['writer'] is None:
+            writer_state['writer'] = pq.ParquetWriter(output_file, table.schema, compression='snappy')
+        writer_state['writer'].write_table(table)
 
         global_agent_counter += n_rows
         del cdf, df_chunk_out, table
         gc.collect()
 
-    if parquet_writer is not None:
-        parquet_writer.close()
-    
     # Remove the temporary chunk files directory
     for chunk_file in chunk_files:
         os.remove(chunk_file)
     os.rmdir(temp_dir)
-    print(f"\nBET agent initialization completed. Total agents created: {global_agent_counter}")
-    return
+    print(f"\nBET agent initialization completed. Total agents created so far: {global_agent_counter}, rejected this round: {n_rejected}")
+    return global_agent_counter, n_rejected
     
 
 
-def create_truck_population(df, df_payload_distribution, avg_velocity_bins, start_time_dist_df, params):
-    """Sample and configure a BET agent population from truck traffic flows and return the initialised agent DataFrame."""
-    # Filter for not empty rows and minimum route length
-    # df_transport_population = df[(df['Trips'] != 0) & (df['Passes_SimArea'] == True) & ((df['Route_Length']) >= params["min_route_distance"] * 1000)].copy()
+def build_od_pool(df, avg_velocity_bins, params):
+    """Filter the raw OD-pair traffic flows down to the weighted pool that sample_tours draws
+    tour instances from, and compute how many tour instances (n_bet) the population should have.
+
+    Split out of create_truck_population so a resampling round (see the __main__ retry loop,
+    triggered when a tour gets rejected post-truncation for a too-long intermediate excursion
+    outside the simulation area - see find_intermediate_excursion_cut_point) can draw replacement
+    tours from the exact same distribution without redoing this filtering/weighting step.
+    """
     df_transport_population = df[(df['num_tours_total'] != 0) &
                                  (df['passes_simarea'] == True) &
                                  ((df['route_length_in_area']) >= params["min_route_distance"] * 1000) &
@@ -453,59 +553,21 @@ def create_truck_population(df, df_payload_distribution, avg_velocity_bins, star
         n_bet = total_trips_per_day
     print("Amount of BET (n_bet) is set to: ", n_bet)
 
-    # Randomly sample n_bet tours according to their weights (fractional tours per day).
+    return df_transport_population_day, n_bet
+
+
+def sample_tours(df_transport_population_day, n, df_payload_distribution, start_time_dist_df, params):
+    """Draw n tour instances (with replacement, weighted by num_tours_total) from the OD-pair
+    pool built by build_od_pool, and assign payload/start-time to each. Returns a DataFrame in
+    the same shape create_truck_population used to return directly, so it can be used both for
+    the initial population and for resampling replacement tours in a later round."""
+    # Randomly sample n tours according to their weights (fractional tours per day).
     # Weighted sampling with replace=True preserves low-frequency OD pairs that were
     # silently dropped by the old integer-expansion + replace=False approach.
     weights = df_transport_population_day['num_tours_total'].values
     probs = weights / weights.sum()
-    sampled_indices = np.random.choice(df_transport_population_day.index, size=n_bet, replace=True, p=probs)
+    sampled_indices = np.random.choice(df_transport_population_day.index, size=n, replace=True, p=probs)
     df_valid_sampled = df_transport_population_day.loc[sampled_indices].reset_index(drop=True)
-
-    # # Use only entries with positive remaining counts to avoid negative probabilities
-    # selected_indices = []
-    # for _ in range(n_bet):
-    #     weights = df_transport_population_day['num_tours_total'].values
-    #     # consider only positive weights
-    #     valid_mask = weights > 0
-    #     if not valid_mask.any():
-    #         break  # No more tours to select
-    #     available_indices = df_transport_population_day.index[valid_mask]
-    #     valid_weights = weights[valid_mask]
-    #     probabilities_tours = valid_weights / valid_weights.sum()
-    #     chosen_idx = np.random.choice(available_indices, p=probabilities_tours)
-    #     selected_indices.append(chosen_idx)
-    #     df_transport_population_day.at[chosen_idx, 'num_tours_total'] -= 1  # Decrement the count
-    
-    # df_valid_sampled = df_transport_population_day.loc[selected_indices].reset_index(drop=True)
-
-
-    '''
-    df_transport_population_day['probability'] = df_transport_population_day['num_tours_total'] / total_trips_per_day
-    ## Calculate average velocity depending on total length of the route
-    df_transport_population_day['avg_velocity'] = _get_avg_speed(avg_velocity_bins, (df_transport_population_day['route_length_in_area'] + df_transport_population_day['distance_before_area_entry'] + df_transport_population_day['distance_after_area_exit']))
-    ### Create population with start and end region and time
-    n_bet = params["n_bet"]
-    if n_bet == 'none' or n_bet > total_trips_per_day:
-        n_bet = total_trips_per_day
-        print("Requested amount of BET (n_bet) is too large for the number of BET in the specified area. Reducing it to maximum BETs in the area: ", total_trips_per_day)
-    
-
-    # Precompute sampling
-    df_valid = df_transport_population_day[df_transport_population_day['num_tours_total'] > 0]
-    sampled_indices = np.random.choice(
-        df_valid.index,
-        size=n_bet,
-        p=df_valid['num_tours_total'].values / df_valid['num_tours_total'].sum(),
-        # p=df_valid['Trips'].values,
-        replace=True
-    )
-    df_valid_sampled = df_valid.loc[sampled_indices].reset_index(drop=True)
-    del df
-    del df_transport_population
-    del df_valid
-    del df_transport_population_day
-    gc.collect()
-    '''
 
     # Calculate payload distribution and select randomly from that bimodal distribution
     df_valid_sampled = _generate_payload_distribution(df_valid_sampled, df_payload_distribution, params)
@@ -666,9 +728,66 @@ def _get_avg_speed(avg_velocity_bins, distances):
     return raw[idx]
 
 
+_worker_ctx = {}
+
+
+def _init_route_worker(transformer, transformer_reverse, stations_np, parking_lots_np,
+                        enable_elevation_data, station_reachability_forth, station_reachability_back,
+                        parking_reachability_forth, parking_reachability_back, router,
+                        calculate_detour, calculate_detour_parking_lots, max_detour_time,
+                        max_detour_time_parking_lot, multiple_route_alternatives,
+                        simulation_area_poly, area_boundary, max_intermediate_excursion_m,
+                        boundary_offset_before_entry_m, boundary_offset_after_exit_m):
+    """ProcessPoolExecutor initializer for route_executor (see create_bet_df): stashes everything
+    that's constant across every route in this run - the reachability maps in particular can be
+    large - as process-global state in _worker_ctx, once per worker process. process_single_route
+    then only receives (idx, route) per call instead of these being pickled through the task queue
+    on every single call, which used to dominate wall-clock for this step."""
+    global _worker_ctx
+    _worker_ctx = dict(
+        transformer=transformer, transformer_reverse=transformer_reverse,
+        stations_np=stations_np, parking_lots_np=parking_lots_np,
+        enable_elevation_data=enable_elevation_data,
+        station_reachability_forth=station_reachability_forth,
+        station_reachability_back=station_reachability_back,
+        parking_reachability_forth=parking_reachability_forth,
+        parking_reachability_back=parking_reachability_back,
+        router=router, calculate_detour=calculate_detour,
+        calculate_detour_parking_lots=calculate_detour_parking_lots,
+        max_detour_time=max_detour_time, max_detour_time_parking_lot=max_detour_time_parking_lot,
+        multiple_route_alternatives=multiple_route_alternatives,
+        simulation_area_poly=simulation_area_poly, area_boundary=area_boundary,
+        max_intermediate_excursion_m=max_intermediate_excursion_m,
+        boundary_offset_before_entry_m=boundary_offset_before_entry_m,
+        boundary_offset_after_exit_m=boundary_offset_after_exit_m,
+    )
+
+
 def process_single_route(args):
-    """Process a single route with charging station mapping"""
-    transformer, transformer_reverse, idx, route, stations_np, parking_lots_np, enable_elevation_data, station_reachability_forth, station_reachability_back, parking_reachability_forth, parking_reachability_back, router, calculate_detour, calculate_detour_parking_lots, max_detour_time, max_detour_time_parking_lot, multiple_route_alternatives = args
+    """Process a single route with charging station mapping. Everything other than (idx, route)
+    comes from _worker_ctx, populated once per worker by _init_route_worker - see its docstring."""
+    idx, route = args
+    ctx = _worker_ctx
+    transformer = ctx['transformer']
+    transformer_reverse = ctx['transformer_reverse']
+    stations_np = ctx['stations_np']
+    parking_lots_np = ctx['parking_lots_np']
+    enable_elevation_data = ctx['enable_elevation_data']
+    station_reachability_forth = ctx['station_reachability_forth']
+    station_reachability_back = ctx['station_reachability_back']
+    parking_reachability_forth = ctx['parking_reachability_forth']
+    parking_reachability_back = ctx['parking_reachability_back']
+    router = ctx['router']
+    calculate_detour = ctx['calculate_detour']
+    calculate_detour_parking_lots = ctx['calculate_detour_parking_lots']
+    max_detour_time = ctx['max_detour_time']
+    max_detour_time_parking_lot = ctx['max_detour_time_parking_lot']
+    multiple_route_alternatives = ctx['multiple_route_alternatives']
+    simulation_area_poly = ctx['simulation_area_poly']
+    area_boundary = ctx['area_boundary']
+    max_intermediate_excursion_m = ctx['max_intermediate_excursion_m']
+    boundary_offset_before_entry_m = ctx['boundary_offset_before_entry_m']
+    boundary_offset_after_exit_m = ctx['boundary_offset_after_exit_m']
 
     try:
         route_dict = route if isinstance(route, dict) else (route.to_dict() if hasattr(route, 'to_dict') else dict(route))
@@ -765,10 +884,40 @@ def process_single_route(args):
         else:
             route_segments_with_parkings = None
 
-        return (idx, route_segments_with_stations, route_segments_with_parkings)
+        # If the selected alternative has an intermediate excursion outside the simulation area
+        # longer than max_intermediate_excursion_m (e.g. a detour through a neighboring country
+        # with no mapped charging infrastructure - see find_longest_inarea_stretch's docstring),
+        # reduce both segment lists to whichever in-area stretch is actually longest (not
+        # necessarily the first one, if the route crosses the border more than once) and
+        # re-index them relative to that stretch's own start. Distance that used to be part of
+        # the route but now falls before/after the kept stretch is folded into
+        # extra_dist_before_m/extra_dist_after_m instead of being discarded, so the caller adds
+        # it to distance_before_entry/distance_after_exit rather than zeroing them.
+        truncated_length_m = None
+        truncated_origin = None
+        truncated_destination = None
+        extra_dist_before_m = 0.0
+        extra_dist_after_m = 0.0
+        stretch = find_longest_inarea_stretch(
+            geom_list[selected_idx], transformer_reverse,
+            simulation_area_poly, area_boundary, max_intermediate_excursion_m,
+            boundary_offset_before_entry_m, boundary_offset_after_exit_m
+        )
+        if stretch is not None:
+            start_dist_m, end_dist_m, start_lon, start_lat, end_lon, end_lat, total_length_m = stretch
+            route_segments_with_stations = _trim_and_reindex_segments(route_segments_with_stations, start_dist_m, end_dist_m)
+            if route_segments_with_parkings is not None:
+                route_segments_with_parkings = _trim_and_reindex_segments(route_segments_with_parkings, start_dist_m, end_dist_m)
+            truncated_length_m = route_segments_with_stations[-1][5] if route_segments_with_stations else max(end_dist_m - start_dist_m, 0.0)
+            truncated_origin = (start_lon, start_lat)
+            truncated_destination = (end_lon, end_lat)
+            extra_dist_before_m = start_dist_m
+            extra_dist_after_m = max(total_length_m - end_dist_m, 0.0)
+
+        return (idx, route_segments_with_stations, route_segments_with_parkings, truncated_length_m, truncated_destination, truncated_origin, extra_dist_before_m, extra_dist_after_m)
     except Exception as e:
         print(f"Error processing route {idx}: {e}")
-        return (idx, route['route_segments'])
+        return (idx, route['route_segments'], None, None, None, None, 0.0, 0.0)
 
 
 def compute_max_station_gap(route_segments, route_length=None):
@@ -792,6 +941,121 @@ def compute_max_station_gap(route_segments, route_length=None):
     if route_length is not None:
         gaps.append(max(route_length - station_distances[-1], 0.0))
     return max(gaps), len(station_distances)
+
+
+def find_longest_inarea_stretch(route_line, transformer_reverse, area_poly, area_boundary, max_excursion_m, offset_before_entry_m=0.0, offset_after_exit_m=0.0):
+    """Return (start_dist_m, end_dist_m, start_lon, start_lat, end_lon, end_lat, total_length_m)
+    marking the longest stretch of the route that stays within the simulation area, if the route
+    has at least one intermediate excursion outside the area longer than max_excursion_m (e.g. a
+    detour through a neighboring country with no mapped charging infrastructure) - else None,
+    meaning the route doesn't need to be reduced to a single in-area stretch.
+
+    route_line is the route's geometry already in the same projected CRS as area_poly/area_boundary
+    (EPSG:3035) - the caller (process_single_route) already has this precomputed as
+    geom_list[selected_idx] from create_bet_df's batched, vectorized gdf_routes.to_crs() transform,
+    so this deliberately doesn't re-transform the raw lon/lat coordinates itself (that would redo,
+    per route and via a much slower per-call path, work already done once for the whole chunk).
+
+    offset_before_entry_m/offset_after_exit_m mirror boundary_offset_before_entry_m/
+    boundary_offset_after_exit_m (model_initialization_bet_traffic.py): the kept stretch's start/end
+    are pushed outward past the literal border crossing by these amounts (clamped to the route's
+    own bounds) for the same reason those are applied to the route's overall entry/exit - an exact
+    political-border cut is an arbitrary place to start/end a simulated leg, so a small buffer is
+    kept consistent with how the route's true origin/destination boundary crossing is already
+    handled, applied here too since this crossing is otherwise treated no differently.
+
+    This is deliberately independent of distance_before_area_entry/distance_after_area_exit
+    (model_initialization_bet_traffic.py): those only look at the route's very first and very
+    last crossing of the area boundary, so a route that enters, exits, and re-enters is recorded
+    as if it stayed inside the whole time, and a route crossing the border more than twice would
+    have its longest in-area run picked arbitrarily (whichever happens to be first) rather than
+    correctly. This instead considers every boundary crossing and every resulting in-area
+    interval, keeping whichever is actually longest regardless of where it falls along the route.
+    """
+    if route_line is None or len(route_line.coords) < 2:
+        return None
+
+    crossings = area_boundary.intersection(route_line)
+    if crossings.is_empty:
+        return None
+    if isinstance(crossings, Point):
+        sorted_points = [crossings]
+    elif isinstance(crossings, MultiPoint):
+        sorted_points = sorted(crossings.geoms, key=lambda pt: route_line.project(pt))
+    else:
+        try:
+            sorted_points = sorted((g for g in crossings.geoms if isinstance(g, Point)), key=lambda pt: route_line.project(pt))
+        except AttributeError:
+            return None
+    if not sorted_points:
+        return None
+
+    total_length_m = route_line.length
+    boundaries = [0.0] + [route_line.project(p) for p in sorted_points] + [total_length_m]
+    intervals = []  # (start, end, inside)
+    for i in range(len(boundaries) - 1):
+        seg_start, seg_end = boundaries[i], boundaries[i + 1]
+        if seg_end <= seg_start:
+            continue
+        midpoint = route_line.interpolate((seg_start + seg_end) / 2.0)
+        intervals.append((seg_start, seg_end, area_poly.contains(midpoint)))
+
+    # Only step in if a genuine excursion exists (an outside interval longer than max_excursion_m)
+    # - a route that merely brushes the boundary for a few hundred meters shouldn't get carved up.
+    has_real_excursion = any((not inside) and (end - start) > max_excursion_m for start, end, inside in intervals)
+    if not has_real_excursion:
+        return None
+
+    inside_intervals = [(start, end) for start, end, inside in intervals if inside]
+    if not inside_intervals:
+        return None  # pathological: route never actually enters the area
+
+    start_dist_m, end_dist_m = max(inside_intervals, key=lambda p: p[1] - p[0])
+    start_dist_m = max(0.0, start_dist_m - offset_before_entry_m)
+    end_dist_m = min(total_length_m, end_dist_m + offset_after_exit_m)
+
+    start_point = route_line.interpolate(start_dist_m)
+    end_point = route_line.interpolate(end_dist_m)
+    start_lon, start_lat = transformer_reverse.transform(start_point.x, start_point.y)
+    end_lon, end_lat = transformer_reverse.transform(end_point.x, end_point.y)
+    return start_dist_m, end_dist_m, start_lon, start_lat, end_lon, end_lat, total_length_m
+
+
+def _trim_and_reindex_segments(segments, start_dist_m, end_dist_m):
+    """Keep only the segments within [start_dist_m, end_dist_m) (cum_dist_in-based) and re-index
+    them (and the distance/time fields embedded in each segment, including any mapped stations)
+    to be relative to start_dist_m/the segment's own start, instead of the original route start -
+    required since the kept stretch found by find_longest_inarea_stretch need not start at
+    seg_idx 0 / cum_dist 0 the way a route that's merely truncated at its far end would.
+    Segment format: [seg_idx, edge_id, cum_time_in, cum_time_out, cum_dist_in, cum_dist_out,
+    elevation_in, elevation_out, no_road_driving, stations]. Station format (within a segment's
+    stations list): [id, lat, lon, dist_along_route, time_along_route_s, fraction_on_segment,
+    detour_time, detour_distance, type] - dist_along_route/time_along_route_s are absolute (same
+    scale as cum_dist/cum_time) and so need the same shift.
+    """
+    kept = [seg for seg in segments if start_dist_m <= seg[4] < end_dist_m]
+    if not kept:
+        return []
+
+    offset_dist = kept[0][4]
+    offset_time = kept[0][2]
+    reindexed = []
+    for new_idx, seg in enumerate(kept):
+        new_seg = list(seg)
+        new_seg[0] = new_idx
+        new_seg[2] -= offset_time
+        new_seg[3] -= offset_time
+        new_seg[4] -= offset_dist
+        new_seg[5] -= offset_dist
+        shifted_stations = []
+        for st in new_seg[9]:
+            st = list(st)
+            st[3] -= offset_dist
+            st[4] -= offset_time
+            shifted_stations.append(st)
+        new_seg[9] = shifted_stations
+        reindexed.append(new_seg)
+    return reindexed
 
 
 def get_input_files(params, transformer):
@@ -905,12 +1169,36 @@ if __name__ == "__main__":
     df_charging_infrastructure, gdf_sim_geoseries, powertrain_efficiency_map, bet_population_initialization, df_payload_distribution, df_acceleration_distribution, avg_velocity_bins, start_time_dist_df, gdf_nuts_filtered, df_parkings = get_input_files(params, transformer)
 
     print(tick("Creating BETs with timetable and payload depending of demanded number of BET..."))
-    df_truck_tours_simulation = create_truck_population(bet_population_initialization, df_payload_distribution, avg_velocity_bins, start_time_dist_df, params)
+    od_pool, n_bet = build_od_pool(bet_population_initialization, avg_velocity_bins, params)
+    df_truck_tours_simulation = sample_tours(od_pool, n_bet, df_payload_distribution, start_time_dist_df, params)
     df_truck_tours_simulation.to_csv(utils.find_free_filename("data/initialization/truck_tours_simarea/df_truck_tours_simulation.csv"))
 
     print(tick("Creating BET population..."))
     # No local graph needed - GraphHopper on workstation has full Europe OSM data
-    create_bet_df(transformer, transformer_reverse, params, df_charging_infrastructure, df_truck_tours_simulation, df_parkings)
+    # A tour can come back rejected from create_bet_df (unroutable, or too short once truncated
+    # for a too-long intermediate excursion outside the simulation area - see
+    # find_intermediate_excursion_cut_point) - resample that many replacements from the same
+    # weighted OD pool and reprocess just those, so the final population still lands on n_bet
+    # instead of silently shrinking. Capped in case a replacement keeps landing on tours that
+    # also get rejected.
+    max_resample_rounds = 5
+    writer_state = {'writer': None}
+    agent_id_counter = 0
+    tours_to_process = df_truck_tours_simulation
+    for round_idx in range(max_resample_rounds):
+        agent_id_counter, n_rejected = create_bet_df(
+            transformer, transformer_reverse, params, df_charging_infrastructure, tours_to_process, df_parkings,
+            gdf_sim_geoseries, agent_id_start=agent_id_counter, writer_state=writer_state
+        )
+        if n_rejected == 0:
+            break
+        print(tick(f"Round {round_idx + 1}: {n_rejected} tour(s) rejected - resampling replacements from the same OD pool..."))
+        tours_to_process = sample_tours(od_pool, n_rejected, df_payload_distribution, start_time_dist_df, params)
+    else:
+        print(f"Warning: still {n_rejected} tour(s) short after {max_resample_rounds} resampling rounds; final population is smaller than the requested n_bet.")
+
+    if writer_state['writer'] is not None:
+        writer_state['writer'].close()
     # Multi-day simulations reuse this same bet_list.parquet for every day: the simulation
     # reloads it and shifts start_time to each day's date at runtime (see Charging_Market.step
     # in src/main.py), so no separate per-day file needs to be pre-generated here.
