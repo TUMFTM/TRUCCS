@@ -226,8 +226,14 @@ def create_property_log_reporters():
     return cpo_property_reporter, bet_property_reporter, parking_property_reporter
 
 
-def create_state_log_reporters():
-    """Return reporter dicts that extract per-timestep BET and CPO state values for the state log."""
+def create_state_log_reporters(bet_columns: list | None = None):
+    """Return reporter dicts that extract per-timestep BET and CPO state values for the state log.
+
+    bet_columns: if given, restrict the returned BET reporter to just these keys, skipping
+    collection/serialization/writing of the rest (e.g. to avoid the cost of the serialize_array
+    fields like route_state/break_stats when a caller only needs a couple of scalar columns).
+    None (default) returns every field, unchanged.
+    """
     bet_state_reporter = {
         # 'time': 'time_of_day',
         'start_time': 'start_time',
@@ -254,7 +260,14 @@ def create_state_log_reporters():
         'planned_charging_stop': lambda agent: "" if agent.planned_charging_stop is None else serialize_array(agent.planned_charging_stop),
         'delay_factor': 'delay_factor',
     }
-        
+
+    if bet_columns is not None:
+        unknown = set(bet_columns) - bet_state_reporter.keys()
+        if unknown:
+            raise ValueError(f"Unknown bet_state_log column(s): {sorted(unknown)}. "
+                              f"Valid columns: {sorted(bet_state_reporter.keys())}")
+        bet_state_reporter = {k: v for k, v in bet_state_reporter.items() if k in bet_columns}
+
     cpo_state_reporter = {
         # "time": "time_of_day",
         "n_cp_available": lambda agent: serialize_array(agent.n_cp_available),
