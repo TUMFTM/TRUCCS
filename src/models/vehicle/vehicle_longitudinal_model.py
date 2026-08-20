@@ -84,16 +84,7 @@ class VehicleLongitudinalModel:
     
 
     def vehicle_model_dt(self, velocity_is, soc, velocity_target=None, acceleration=0.0, elevation_grade=None, dt=1.0):
-        """Calculate change in state of charge (delta_soc) over a timestep dt (s).
-
-        soc must be the SOC actually applicable at this call -- self.agent.soc for real driving
-        (bet_movement.py), but the caller's own tracked hypothetical SOC when this is evaluating a
-        future point on the route (bet_charging_reachability.py's SimpleModel/AccelerationModel).
-        Reading self.agent.soc unconditionally here would silently use the agent's current SOC even
-        when simulating a point many segments ahead, which is wrong for the regen-braking factor
-        below and for the discharge OCV/resistance curve lookup (in BatteryModelCRate/OCV) that
-        soc_start feeds into.
-        """
+        """Calculate change in state of charge (delta_soc) over a timestep dt (s)."""
         # Disable faulty and extreme elevation grade by clamping to a physically reasonable range
         if elevation_grade is not None:
             elevation_grade = max(-0.25, min(0.25, elevation_grade))
@@ -192,26 +183,3 @@ class VehicleLongitudinalModel:
         # print(f"Vehicle Model DT: v_is={velocity_is:.2f} m/s, v_final={velocity_final:.2f} m/s, v_avg={velocity_avg:.2f} m/s, acc={acceleration:.2f} m/s², dt={dt:.2f} s, delta_soc={delta_soc:.4f}, energy_consumed={energy_consumed:.2f} Wh, power_total={power_total:.2f} W, total_force={total_force:.2f} N")
         # Return order: (velocity_final, delta_soc, distance_traveled)
         return velocity_final, delta_soc, velocity_avg * dt
-
-
-
-def vehicle_model_segment(vehicle, route_segments):
-    """Compute energy consumed over each route segment using a longitudinal vehicle dynamics model."""
-    # segment: [cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, lon_in, lat_in, lon_out, lat_out, stations]
-
-    for segment in route_segments:
-        
-        segment_distance = segment['cum_dist_out'] - segment['cum_dist_in']
-        segment_time = segment['cum_time_out'] - segment['cum_time_in']
-        segment_grade = math.atan((segment['elevation_out'] - segment['elevation_in']) / segment_distance) if segment_distance > 0 else 0.0
-        segment_velocity = segment_distance / segment_time if segment_time > 0 else 0.0
-
-        total_force = calculate_forces(vehicle, segment_velocity, 0.0, segment_grade)
-
-        power_tractiont_battery = total_force * segment_velocity / vehicle.efficiency_drivetrain  # Power in Watts
-        power_aux_consumers = vehicle.auxiliary_consumption  # Power in Watts
-        power_total = power_tractiont_battery + power_aux_consumers  # Total power in Watts
-
-        energy_consumed = power_total * segment_time / 3600  # Energy in Wh
-
-    return energy_consumed

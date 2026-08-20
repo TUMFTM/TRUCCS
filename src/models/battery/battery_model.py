@@ -83,11 +83,11 @@ class BatteryModelSimple(BatteryModelBase):
         total_current = 0.0
         battery_capacity = self.agent.battery_class.battery_capacity
 
-        # Approaches 2 & 3: power pre-computed by vehicle_model_dt (includes elevation, approach 3 additionally includes acceleration and regenerative braking).
+        # Power pre-computed by vehicle_model_dt.
         if power_req_total is not None:
             power_req = power_req_total
 
-        # Approach 1: empirical step function based on velocity threshold.
+        # Empirical step function based on velocity threshold
         else:
             if vehicle_velocity > 50 / 3.6:
                 consumption_kWh_km = self.agent.consumption_parametrization[1]  # highway, kWh/km
