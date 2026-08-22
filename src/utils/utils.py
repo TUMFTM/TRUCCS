@@ -54,7 +54,15 @@ def _parse_value(v):
             except Exception:
                 return v
     return v
-    
+
+def _sample_range_or_fixed(v, rng):
+    """Return v unchanged if it's a scalar, or a uniform random sample if it's a [min, max] range."""
+    v = _parse_value(v)
+    if isinstance(v, (list, tuple, np.ndarray)):
+        low, high = v
+        return rng.uniform(low, high)
+    return v
+
 # Convert non-parquet-serializable objects (Enums, numpy arrays, deque, timestamps) to primitives
 def serialize_cell(v):
     """Convert Enums, numpy arrays, deques, and timestamps to parquet-serializable primitives."""
