@@ -135,11 +135,11 @@ def create_property_log_reporters():
         'n_cp': lambda agent: serialize_array(agent.n_cp),
         'n_queue_spots': 'n_queue_spots',
         'n_parking_spots': 'n_parking_spots',
-        'cpo_booking_logic': 'cpo_booking_logic',
-        'reservation_strategy': 'reservation_strategy',
-        'reservation_misuse_policy': 'reservation_misuse_policy',
-        'reservation_assignment_policy': 'reservation_assignment_policy',
-        'cpo_energy_management': 'cpo_energy_management',
+        'cpo_booking_logic': lambda agent: agent.cpo_behavior.cpo_booking_logic,
+        'reservation_strategy': lambda agent: type(agent.reservation_controller).__name__ if agent.reservation_controller is not None else None,
+        'reservation_misuse_policy': lambda agent: agent.cpo_behavior.reservation_misuse_policy,
+        'reservation_assignment_policy': lambda agent: agent.cpo_behavior.reservation_assignment_policy,
+        'cpo_energy_management': lambda agent: agent.cpo_behavior.cpo_energy_management,
         'additional_services': 'additional_services',
         'free_time_before_reservation_threshold': lambda agent: serialize_array(agent.free_time_before_reservation_threshold),
         "charging_price": lambda agent: serialize_array(agent.charging_price),
@@ -196,8 +196,6 @@ def create_property_log_reporters():
         'pausing_regulation': lambda agent: serialize_array(agent.pausing_regulation),
         'soc_limits': lambda agent: serialize_array(agent.soc_limits),
         'soh': 'soh',
-        'charging_duration_max': 'charging_duration_max',
-        'time_planning': 'time_planning',
         'soc_planning': 'soc_planning',
         'charge_price_accept': lambda agent: serialize_array(agent.charge_price_accept),
         'waiting_duration_max': lambda agent: serialize_array(agent.waiting_duration_max),
@@ -238,7 +236,6 @@ def create_state_log_reporters(bet_columns: list | None = None):
         # 'time': 'time_of_day',
         'start_time': 'start_time',
         'activity': 'activity',
-        'arrival': 'arrival',
         'activity_goal': 'activity_goal',
         # 'position': lambda agent: serialize_array(agent.position),
         'route_state': lambda agent: serialize_array(agent.route_state),
@@ -297,10 +294,15 @@ def create_state_log_reporters(bet_columns: list | None = None):
     return bet_state_reporter, cpo_state_reporter, parking_state_reporter
 
 
-def model_log_reporter():
-    """Return a reporter dict that extracts global model-level metrics for the model log."""
-    model_reporter = {"bet_activity": "bet_activity"}
-    return model_reporter
+def create_model_log_reporters(model):
+    """Return reporter dicts for the two model-level BET activity logs: one restricted to
+    the log day's own cohort (model_reporter/model_log), one across every currently live BET
+    agent including day-1 stragglers (day_activity_reporter/day_activity_log). The actual
+    per-activity counting (compute_bet_activity/compute_bet_activity_all) stays on the model
+    itself, since it caches accumulator state on the model instance."""
+    model_reporter = {"Step": lambda m: m.steps, "bet_activity": model.compute_bet_activity}
+    day_activity_reporter = {"Step": lambda m: m.steps, "bet_activity_all": model.compute_bet_activity_all}
+    return model_reporter, day_activity_reporter
 
 
 class CohortFilteredDataCollector(mesa.DataCollector):

@@ -17,7 +17,6 @@ class BaseMovement(ABC):
     def drive(self) -> None:
         """Update the agent's state according to this movement strategy"""
         pass
-    
 
     def update_bet_state(self) -> None:
         """Update the agent's activity and goal state upon arrival at the planned stop."""
@@ -121,7 +120,7 @@ class BETMovementAccelerationModel(BaseMovement):
         # print(f"BET ID:{self.unique_id}, Velocity: {self.velocity}, Traveled Distance: {self.traveled_distance}, Route State: {self.route_state}, Activity: {self.activity}")
         while t_rem > 0:
             seg_idx = int(self.agent.route_state[0])
-            
+
             # No more segments -> reached destination
             if seg_idx >= len(self.agent.route_segments):
                 break
@@ -263,7 +262,7 @@ class BETMovementSimpleModel(BaseMovement):
 
         while t_rem > 0:
             seg_idx = int(self.agent.route_state[0])
-            
+
             # No more segments -> reached destination
             if seg_idx >= len(self.agent.route_segments):
                 break
@@ -394,7 +393,7 @@ class BETMovementBasicModel(BaseMovement):
         
         while t_rem > 0:
             seg_idx = int(self.agent.route_state[0])
-            
+
             # No more segments -> reached destination
             if seg_idx >= len(self.agent.route_segments):
                 break
