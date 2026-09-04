@@ -44,6 +44,15 @@ class BatteryModelSimple(BatteryModelBase):
         total_current = 0.0
         battery_capacity = self.agent.battery_class.battery_capacity
 
+        # A charger cannot take energy out of the battery, so a goal at or below the current SOC is
+        # not a small overshoot for the clamp below to trim -- it is an unsatisfiable request (a
+        # stale planned stop, or a truck that arrived with more charge than its plan predicted).
+        # Left to the clamp it would be "satisfied" by discharging down to the goal in one substep.
+        # Refuse it as a zero-length charge instead; returning early also keeps total_energy from
+        # accumulating power for a charge that never delivered any SOC.
+        if soc_goal <= soc_start:
+            return 0.0, 0.0, 0.0
+
         for _ in range(substeps):
             ## Current limitation from battery C-rate curve
             electric_current_max_c_rate = -self.agent.vehicle_class.charging_curve[charger_type.value](soc) * battery_capacity  # in A
@@ -60,7 +69,7 @@ class BatteryModelSimple(BatteryModelBase):
 
             # Prevent overcharging
             if (soc + delta_soc) - soc_goal > 1e-6:
-                delta_soc = soc_goal - soc
+                delta_soc = max(0.0, soc_goal - soc)   # trim the overshoot, never turn it into a discharge
 
             soc += delta_soc
             total_energy += charging_power * h
@@ -143,6 +152,11 @@ class BatteryModelCRate(BatteryModelBase):
         total_energy = 0.0
         total_current = 0.0
 
+        # See BatteryModelSimple.battery_charging: a goal at or below the current SOC is
+        # unsatisfiable, and the overcharge clamp below would meet it by discharging.
+        if soc_goal <= soc_start:
+            return 0.0, 0.0, 0.0
+
         for _ in range(substeps):
             ## Current limitation from battery C-rate curve
             electric_current_max_c_rate = -self.agent.vehicle_class.charging_curve[charger_type.value](soc) * self.agent.battery_class.battery_capacity  # in A
@@ -173,7 +187,7 @@ class BatteryModelCRate(BatteryModelBase):
 
             # Prevent overcharging
             if (soc + delta_soc) - soc_goal > 1e-6:
-                delta_soc = soc_goal - soc
+                delta_soc = max(0.0, soc_goal - soc)   # trim the overshoot, never turn it into a discharge
 
             soc += delta_soc
             total_energy += charging_power * h
@@ -274,6 +288,11 @@ class BatteryModelOCV(BatteryModelBase):
         if charger_type == ChargerType.lpc:
             charger_type = ChargerType.ccs  # Use CCS curve for LPC chargers, as they are not supported by the battery model directly
 
+        # See BatteryModelSimple.battery_charging: a goal at or below the current SOC is
+        # unsatisfiable, and the overcharge clamp below would meet it by discharging.
+        if soc_goal <= soc_start:
+            return 0.0, 0.0, 0.0
+
         for _ in range(substeps):
             # Use linear interpolation to find the OCV and internal resistance at the current SOC
             ocv = np.interp(soc, self.agent.battery_class.ocv_charge[:, 0], self.agent.battery_class.ocv_charge[:, 1])
@@ -300,7 +319,7 @@ class BatteryModelOCV(BatteryModelBase):
 
             # Prevent overcharging
             if (soc + delta_soc) - soc_goal > 1e-6:
-                delta_soc = soc_goal - soc
+                delta_soc = max(0.0, soc_goal - soc)   # trim the overshoot, never turn it into a discharge
 
             soc += delta_soc
             total_energy += charging_power * h
