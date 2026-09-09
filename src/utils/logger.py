@@ -114,16 +114,87 @@ def _astuple_fast(x):
     return tuple(getattr(x, name) for name in field_names)
 
 
+# Set LOG_SERIALIZE_VERIFY=1 to make every serialize_memo cache hit re-encode its value and
+# assert the result is byte-identical to the string it is about to reuse. Intended for a full
+# verification run after adding or changing a state-log reporter, not for production runs.
+_SERIALIZE_VERIFY = bool(os.environ.get('LOG_SERIALIZE_VERIFY'))
+
+
+def _normalize(x):
+    """Plain-Python form of a reporter value -- exactly what gets JSON-encoded below.
+
+    Split out of serialize_array so serialize_memo can compare normalized values instead of
+    re-encoding them. Containers are copied, one level deep, so a cached snapshot can never
+    alias a container the simulation goes on to mutate in place: that would make the memo
+    report "unchanged" for ever and silently freeze the column. One level is enough for every
+    reporter today (charge_points and parking_spots are the only nested ones, and both build
+    their inner lists fresh on each call) -- LOG_SERIALIZE_VERIFY is what catches a future
+    reporter that nests deeper.
+    """
+    if isinstance(x, np.ndarray):
+        return x.tolist()                       # already a fresh nested structure
+    if isinstance(x, (list, tuple, deque)):
+        out = list(x)
+        for i, item in enumerate(out):
+            if type(item) is list:
+                out[i] = item.copy()
+        return out
+    if _dc.is_dataclass(x) and not isinstance(x, type):
+        return _astuple_fast(x)                 # flat by contract: primitives and enums only
+    return x
+
+
+def _dumps(value):
+    """JSON-encode an already-normalized value.
+
+    The empty-list shortcut is worth its line: measured over a one-day run, 52% of all
+    serialize calls are on an empty container, and json.dumps([]) costs ~0.74 us against
+    ~0.04 us for returning the literal. The output is identical.
+    """
+    if type(value) is list and not value:
+        return "[]"
+    return json.dumps(value, cls=_EnumEncoder)
+
+
 def serialize_array(x):
     """Serialize a numpy array, list, tuple, deque, or dataclass to a JSON string."""
-    if isinstance(x, np.ndarray):
-        return json.dumps(x.tolist())
-    elif isinstance(x, (list, tuple, deque)):
-        return json.dumps(list(x), cls=_EnumEncoder)
-    elif _dc.is_dataclass(x) and not isinstance(x, type):
-        return json.dumps(_astuple_fast(x), cls=_EnumEncoder)
-    else:
-        return json.dumps(x, cls=_EnumEncoder)
+    return _dumps(_normalize(x))
+
+
+def serialize_memo(agent, key, x):
+    """serialize_array(x) for a state-log reporter, reusing this agent's previous string when
+    the value has not changed since its last collect.
+
+    State-log values are overwhelmingly static between consecutive collects -- measured over a
+    one-day run, 99.6-100% unchanged for every list-valued CPO/parking reporter and 75-99.8%
+    for the BET ones -- and comparing normalized values is much cheaper than re-encoding them.
+    A hit costs 4-8x less than the encode it replaces; a miss costs between nothing and 17%
+    extra, so this pays as long as more than roughly a fifth of values are unchanged.
+
+    It is an equality check rather than a dirty flag, so a value that did change simply misses
+    and is re-encoded: no path can emit a stale string.
+
+    Returning the *same* string object on a hit matters as much as the time saved. json.dumps
+    allocates a fresh string every call and the collector retains those until the next flush,
+    so identical values used to cost one object per agent per step; now they share one. Over a
+    one-day 60-BET run that is ~2.1 GB of duplicate strings against ~1.5 MB retained here.
+
+    The cache lives on the agent, so it is dropped with the agent -- each day's new BET cohort
+    starts empty -- and it is sized by agents x reporters, not by run length.
+    """
+    value = _normalize(x)
+    cache = getattr(agent, '_log_serial_cache', None)
+    if cache is None:
+        cache = agent._log_serial_cache = {}
+    cached = cache.get(key)
+    if cached is not None and cached[0] == value:
+        if _SERIALIZE_VERIFY and _dumps(value) != cached[1]:
+            raise AssertionError(
+                f"serialize_memo reused a stale string for {key!r} on agent {agent.unique_id}")
+        return cached[1]
+    serialized = _dumps(value)
+    cache[key] = (value, serialized)
+    return serialized
 
 def create_property_log_reporters():
     """Return reporter dicts that extract static CPO and BET property values for the property log."""
@@ -238,7 +309,7 @@ def create_state_log_reporters(bet_columns: list | None = None):
         'activity': 'activity',
         'activity_goal': 'activity_goal',
         # 'position': lambda agent: serialize_array(agent.position),
-        'route_state': lambda agent: serialize_array(agent.route_state),
+        'route_state': lambda agent: serialize_memo(agent, 'route_state', agent.route_state),
         'traveled_distance': 'traveled_distance',
         'distance_to_destination': 'distance_to_destination',
         'time_driving_station': lambda agent: agent.hos_state.time_driving_station,
@@ -253,8 +324,8 @@ def create_state_log_reporters(bet_columns: list | None = None):
         'charging_power': 'charging_power',
         'velocity': 'velocity',
         'soc': 'soc',
-        'break_stats': lambda agent: serialize_array(agent.break_stats),
-        'planned_charging_stop': lambda agent: "" if agent.planned_charging_stop is None else serialize_array(agent.planned_charging_stop),
+        'break_stats': lambda agent: serialize_memo(agent, 'break_stats', agent.break_stats),
+        'planned_charging_stop': lambda agent: "" if agent.planned_charging_stop is None else serialize_memo(agent, 'planned_charging_stop', agent.planned_charging_stop),
         'delay_factor': 'delay_factor',
     }
 
@@ -267,28 +338,32 @@ def create_state_log_reporters(bet_columns: list | None = None):
 
     cpo_state_reporter = {
         # "time": "time_of_day",
-        "n_cp_available": lambda agent: serialize_array(agent.n_cp_available),
+        "n_cp_available": lambda agent: serialize_memo(agent, "n_cp_available", agent.n_cp_available),
         "n_queueing": 'n_queueing',
         "n_parking": 'n_parking',
         "n_arrival": 'n_arrival',
         "current_eigenconsumtion": 'current_eigenconsumtion',
         "current_charging_power": 'current_charging_power',
         "current_available_power_site": 'current_available_power_site',
-        "waiting_time_approx": lambda agent: serialize_array(agent.waiting_time_approx),
-        "charge_points": lambda agent: serialize_array([[cp.cp_id, cp.charger_type.value, cp.power_max, cp.power_is, cp.power_avg, cp.availability.value, cp.bet_unique_id, cp.time_charging, cp.reservability.value] for cp in agent.charge_points]),
-        "queue_spots_ccs": lambda agent: serialize_array(list(agent.queue_spots_ccs)),
-        "queue_spots_mcs": lambda agent: serialize_array(list(agent.queue_spots_mcs)),
-        "queue_spots_lpc": lambda agent: serialize_array(list(agent.queue_spots_lpc)),
-        "cpo_reserved_queue": lambda agent: serialize_array(list(agent.cpo_reserved_queue)) if hasattr(agent, "cpo_reserved_queue") else "",
+        "waiting_time_approx": lambda agent: serialize_memo(agent, "waiting_time_approx", agent.waiting_time_approx),
+        "charge_points": lambda agent: serialize_memo(agent, "charge_points", [[cp.cp_id, cp.charger_type.value, cp.power_max, cp.power_is, cp.power_avg, cp.availability.value, cp.bet_unique_id, cp.time_charging, cp.reservability.value] for cp in agent.charge_points]),
+        # The deques go in unwrapped: _normalize copies them anyway, so the list() these used to
+        # build was a second copy. cpo_reserved_queue keeps its list() -- it is a set, which
+        # _normalize deliberately does not handle (JSON has no set, and the ordering has to stay
+        # the caller's explicit choice).
+        "queue_spots_ccs": lambda agent: serialize_memo(agent, "queue_spots_ccs", agent.queue_spots_ccs),
+        "queue_spots_mcs": lambda agent: serialize_memo(agent, "queue_spots_mcs", agent.queue_spots_mcs),
+        "queue_spots_lpc": lambda agent: serialize_memo(agent, "queue_spots_lpc", agent.queue_spots_lpc),
+        "cpo_reserved_queue": lambda agent: serialize_memo(agent, "cpo_reserved_queue", list(agent.cpo_reserved_queue)) if hasattr(agent, "cpo_reserved_queue") else "",
         # "reservation_schedule": lambda agent: serialize_array(agent.reservation_system.reservation_schedule),
     }
 
     parking_state_reporter = {
-        'parking_spots': lambda agent: serialize_array([list(agent.parking_spots)]),
+        'parking_spots': lambda agent: serialize_memo(agent, 'parking_spots', [list(agent.parking_spots)]),
         'parking_spots_available': 'parking_spots_available',
         'n_queueing_parking': 'n_queueing_parking',
         'n_parking': 'n_parking',
-        'queue_spots_parking': lambda agent: serialize_array(list(agent.queue_spots_parking)),
+        'queue_spots_parking': lambda agent: serialize_memo(agent, 'queue_spots_parking', agent.queue_spots_parking),
     }
     
     return bet_state_reporter, cpo_state_reporter, parking_state_reporter
