@@ -509,10 +509,20 @@ def map_stations_to_segments(segments, stations, station_type=StationType.public
     """Map charging stations to route segments.
     Segment format: [seg_idx, edge_id, cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, no_road_driving, stations]
     Indices: 0=seg_idx, 1=edge_id, 2=cum_time_in, 3=cum_time_out, 4=cum_dist_in, 5=cum_dist_out, 6=elevation_in, 7=elevation_out, 8=no_road_driving, 9=stations
-    Station format (list): [id, lat, lon, dist_along_route, time_along_route_s, fraction_on_segment]
-    Indices: 0=id, 1=lat, 2=lon, 3=dist_along_route, 4=time_along_route_s, 5=fraction_on_segment
-    Parking lot format (list): [id, lat, lon, dist_along_route, time_along_route_s, fraction_on_segment, detour_time, detour_distance, type]
-    Indices: 0=id, 1=lat, 2=lon, 3=dist_along_route, 4=time_along_route_s, 5=fraction_on_segment, 6=detour_time, 7=detour_distance, 8=type (cpo=1 or parking_lot=0)
+    Station/parking lot format (list): [id, lat, lon, dist_along_route, time_along_route_s,
+    fraction_on_segment, detour_time, detour_distance, type, detour_time_back, detour_distance_back]
+    Indices: 0=id, 1=lat, 2=lon, 3=dist_along_route, 4=time_along_route_s, 5=fraction_on_segment,
+    6=detour_time, 7=detour_distance, 8=type (cpo=1 or parking_lot=0), 9=detour_time_back,
+    10=detour_distance_back
+
+    Indices 6/7 are the leg from the route to the station, 9/10 the leg back onto the route. They
+    are asymmetric in general (exit and re-entry ramps differ), so the return leg is carried
+    explicitly rather than reconstructed by doubling the outbound one. The back-leg fields are
+    appended after `type` on purpose, so every existing index-based read of 0..8 stays valid.
+
+    `stations` is the candidate array from find_charging_stations_along_route:
+    [id, lon, lat, dist_along_route, detour_time, detour_distance, detour_time_back,
+    detour_distance_back].
     """
     seg_idx = 0
     n = len(segments)
@@ -528,8 +538,10 @@ def map_stations_to_segments(segments, stations, station_type=StationType.public
 
     for s in range(len(stations)):
         d = stations[s][3]  # dist_along_route
-        t_detour = float(stations[s][4])    # time detour
-        d_detour = float(stations[s][5])    # distance detour
+        t_detour = float(stations[s][4])         # time detour, route -> station
+        d_detour = float(stations[s][5])         # distance detour, route -> station
+        t_detour_back = float(stations[s][6])    # time detour, station -> route
+        d_detour_back = float(stations[s][7])    # distance detour, station -> route
         seg_idx = idxs[s]
 
         if seg_idx == n:
@@ -552,7 +564,7 @@ def map_stations_to_segments(segments, stations, station_type=StationType.public
             lon = float(stations[s][1])
             lat = float(stations[s][2])
 
-            st = [sid, lat, lon, d, time_at, frac, t_detour, d_detour, station_type]  # station info with mapping details
+            st = [sid, lat, lon, d, time_at, frac, t_detour, d_detour, station_type, t_detour_back, d_detour_back]  # station info with mapping details
             # attach copied station to segment
             seg[9].append(st)
                 

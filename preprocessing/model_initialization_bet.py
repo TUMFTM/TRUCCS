@@ -43,7 +43,7 @@ import matplotlib.pyplot as plt
 from src.utils import utils
 from src.utils.graphhopper_routing import GraphHopperRouter
 from src.utils.process_routes_graphhopper import routing_with_graphhopper_batch, process_route_with_graphhopper, map_stations_to_segments
-from src.utils.find_cpo_along_route import find_charging_stations_along_route, build_station_map_forth, build_station_map_back
+from src.utils.find_cpo_along_route import find_charging_stations_along_route, build_station_map
 
 
 """BET"""
@@ -173,16 +173,18 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
     # Build station map once if route processing is enabled
     if bet_initialization_enable_route_processing:
         print(tick("Building station reachability maps for charging stations..."))
-        station_reachability_forth = build_station_map_forth(
-            stations=df_charging_infrastructure.to_dict('records'), 
+        station_reachability_forth = build_station_map(
+            stations=df_charging_infrastructure.to_dict('records'),
             router=graphhopper_router,
-            time_limit=max_detour_time
+            time_limit=max_detour_time,
+            reverse_flow=True
         )
 
-        station_reachability_back = build_station_map_back(
-            stations=df_charging_infrastructure.to_dict('records'), 
+        station_reachability_back = build_station_map(
+            stations=df_charging_infrastructure.to_dict('records'),
             router=graphhopper_router,
-            time_limit=max_detour_time
+            time_limit=max_detour_time,
+            reverse_flow=False
         )
         
         # Pre-transform station geometries to EPSG:3035 to avoid repeated transforms later
@@ -198,16 +200,18 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
         # Build parking lot array if parking mapping is enabled
         if params.get('enable_parkings', False):
             print(tick("Building station reachability maps for parking lots..."))
-            parking_reachability_forth = build_station_map_forth(
-                stations=df_parkings.to_dict('records'), 
+            parking_reachability_forth = build_station_map(
+                stations=df_parkings.to_dict('records'),
                 router=graphhopper_router,
-                time_limit=max_detour_time_parking_lot
+                time_limit=max_detour_time_parking_lot,
+                reverse_flow=True
             )
 
-            parking_reachability_back = build_station_map_back(
-                stations=df_parkings.to_dict('records'), 
+            parking_reachability_back = build_station_map(
+                stations=df_parkings.to_dict('records'),
                 router=graphhopper_router,
-                time_limit=max_detour_time_parking_lot
+                time_limit=max_detour_time_parking_lot,
+                reverse_flow=False
             )
             
             # Pre-transform station geometries to EPSG:3035 to avoid repeated transforms later
@@ -237,9 +241,9 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
             initargs=(
                 transformer, transformer_reverse, stations_np, parking_lots_np,
                 enable_elevation_data, station_reachability_forth, station_reachability_back,
-                parking_reachability_forth, parking_reachability_back, graphhopper_router,
-                calculate_detour, calculate_detour_parking_lots, max_detour_time,
-                max_detour_time_parking_lot, multiple_route_alternatives,
+                parking_reachability_forth, parking_reachability_back,
+                calculate_detour, calculate_detour_parking_lots,
+                multiple_route_alternatives,
                 simulation_area_poly, area_boundary, max_intermediate_excursion_m,
                 boundary_offset_before_entry_m, boundary_offset_after_exit_m,
             )
@@ -733,16 +737,20 @@ _worker_ctx = {}
 
 def _init_route_worker(transformer, transformer_reverse, stations_np, parking_lots_np,
                         enable_elevation_data, station_reachability_forth, station_reachability_back,
-                        parking_reachability_forth, parking_reachability_back, router,
-                        calculate_detour, calculate_detour_parking_lots, max_detour_time,
-                        max_detour_time_parking_lot, multiple_route_alternatives,
+                        parking_reachability_forth, parking_reachability_back,
+                        calculate_detour, calculate_detour_parking_lots,
+                        multiple_route_alternatives,
                         simulation_area_poly, area_boundary, max_intermediate_excursion_m,
                         boundary_offset_before_entry_m, boundary_offset_after_exit_m):
     """ProcessPoolExecutor initializer for route_executor (see create_bet_df): stashes everything
     that's constant across every route in this run - the reachability maps in particular can be
     large - as process-global state in _worker_ctx, once per worker process. process_single_route
     then only receives (idx, route) per call instead of these being pickled through the task queue
-    on every single call, which used to dominate wall-clock for this step."""
+    on every single call, which used to dominate wall-clock for this step.
+
+    No router is shipped in: station matching resolves both detour legs out of the reachability
+    maps (see build_station_map), so the workers no longer issue routing requests of their own,
+    and cpo_max_detour_time/parking_max_detour_time are only needed where those maps are built."""
     global _worker_ctx
     _worker_ctx = dict(
         transformer=transformer, transformer_reverse=transformer_reverse,
@@ -752,9 +760,8 @@ def _init_route_worker(transformer, transformer_reverse, stations_np, parking_lo
         station_reachability_back=station_reachability_back,
         parking_reachability_forth=parking_reachability_forth,
         parking_reachability_back=parking_reachability_back,
-        router=router, calculate_detour=calculate_detour,
+        calculate_detour=calculate_detour,
         calculate_detour_parking_lots=calculate_detour_parking_lots,
-        max_detour_time=max_detour_time, max_detour_time_parking_lot=max_detour_time_parking_lot,
         multiple_route_alternatives=multiple_route_alternatives,
         simulation_area_poly=simulation_area_poly, area_boundary=area_boundary,
         max_intermediate_excursion_m=max_intermediate_excursion_m,
@@ -777,11 +784,8 @@ def process_single_route(args):
     station_reachability_back = ctx['station_reachability_back']
     parking_reachability_forth = ctx['parking_reachability_forth']
     parking_reachability_back = ctx['parking_reachability_back']
-    router = ctx['router']
     calculate_detour = ctx['calculate_detour']
     calculate_detour_parking_lots = ctx['calculate_detour_parking_lots']
-    max_detour_time = ctx['max_detour_time']
-    max_detour_time_parking_lot = ctx['max_detour_time_parking_lot']
     multiple_route_alternatives = ctx['multiple_route_alternatives']
     simulation_area_poly = ctx['simulation_area_poly']
     area_boundary = ctx['area_boundary']
@@ -831,9 +835,7 @@ def process_single_route(args):
                 station_reachability_forth=station_reachability_forth,
                 station_reachability_back=station_reachability_back,
                 route_geometry_3035=geom_list[alt_idx],
-                router=router,
-                calculate_detour=calculate_detour,
-                max_detour_time=max_detour_time
+                calculate_detour=calculate_detour
             )
             alt_with_stations = map_stations_to_segments(
                 segments=alt_raw,
@@ -872,9 +874,7 @@ def process_single_route(args):
                 station_reachability_forth=parking_reachability_forth,
                 station_reachability_back=parking_reachability_back,
                 route_geometry_3035=geom_list[selected_idx],
-                router=router,
-                calculate_detour=calculate_detour_parking_lots,
-                max_detour_time=max_detour_time_parking_lot
+                calculate_detour=calculate_detour_parking_lots
             )
             route_segments_with_parkings = map_stations_to_segments(
                 segments=selected_raw_segments,
@@ -927,20 +927,35 @@ def compute_max_station_gap(route_segments, route_length=None):
     last station to the route end. Used to pick between GraphHopper route alternatives -
     purely geometric, no SOC/battery assumption involved.
     Station tuple indices: 0=id, 1=lat, 2=lon, 3=dist_along_route, 4=time_along_route_s,
-    5=fraction_on_segment, 6=detour_time, 7=detour_distance, 8=type (cpo=1, parking_lot=0)."""
-    station_distances = []
+    5=fraction_on_segment, 6=detour_time, 7=detour_distance, 8=type (cpo=1, parking_lot=0),
+    9=detour_time_back, 10=detour_distance_back.
+
+    A gap is the distance actually driven between two consecutive charging opportunities: the
+    route distance between their positions, plus the return leg of the station being left and the
+    outbound leg of the one being approached. The detours are therefore kept out of the positions
+    and added per gap - folding them into the position and diffing instead subtracts the leaving
+    station's own detour, which is harmless only while every detour is zero."""
+    positions = []
+    detour_out = []
+    detour_back = []
     for segment in route_segments:
         if segment[9] and segment[9][0][8] == 1:  # first charging station tagged to this segment
             station = segment[9][0]
-            station_distances.append(station[3] + station[7])  # distance along route incl. detour
+            positions.append(station[3])
+            detour_out.append(station[7])
+            detour_back.append(station[10])
 
-    if not station_distances:
+    if not positions:
         return (route_length if route_length is not None else float('inf')), 0
 
-    gaps = [station_distances[0]] + list(np.diff(station_distances))
+    # Route start -> first station, then station i -> station i+1 for each consecutive pair
+    gaps = [positions[0] + detour_out[0]]
+    for i in range(len(positions) - 1):
+        gaps.append((positions[i + 1] - positions[i]) + detour_back[i] + detour_out[i + 1])
     if route_length is not None:
-        gaps.append(max(route_length - station_distances[-1], 0.0))
-    return max(gaps), len(station_distances)
+        # Last station -> route end
+        gaps.append(max(route_length - positions[-1], 0.0) + detour_back[-1])
+    return max(gaps), len(positions)
 
 
 def find_longest_inarea_stretch(route_line, transformer_reverse, area_poly, area_boundary, max_excursion_m, offset_before_entry_m=0.0, offset_after_exit_m=0.0):
@@ -1030,8 +1045,9 @@ def _trim_and_reindex_segments(segments, start_dist_m, end_dist_m):
     Segment format: [seg_idx, edge_id, cum_time_in, cum_time_out, cum_dist_in, cum_dist_out,
     elevation_in, elevation_out, no_road_driving, stations]. Station format (within a segment's
     stations list): [id, lat, lon, dist_along_route, time_along_route_s, fraction_on_segment,
-    detour_time, detour_distance, type] - dist_along_route/time_along_route_s are absolute (same
-    scale as cum_dist/cum_time) and so need the same shift.
+    detour_time, detour_distance, type, detour_time_back, detour_distance_back] -
+    dist_along_route/time_along_route_s are absolute (same scale as cum_dist/cum_time) and so need
+    the same shift. The detour fields are relative to the station and so are left untouched.
     """
     kept = [seg for seg in segments if start_dist_m <= seg[4] < end_dist_m]
     if not kept:
