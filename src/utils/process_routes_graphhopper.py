@@ -523,6 +523,19 @@ def map_stations_to_segments(segments, stations, station_type=StationType.public
     `stations` is the candidate array from find_charging_stations_along_route:
     [id, lon, lat, dist_along_route, detour_time, detour_distance, detour_time_back,
     detour_distance_back].
+
+    Each touched segment's station list is left sorted by dist_along_route. That matters because
+    this function is called twice per route - once for charging stations, once for parking lots -
+    onto the same segment objects, so appending alone would leave a segment as
+    [cpos..., parkings...]: each group ordered, but not merged. bet_charging_reachability walks a
+    segment's stations in sequence and emits them to passed_charging_stations in that order, and
+    the planners read consecutive rows as consecutive stops along the route - the DP's
+    `mainline_dt = stations[i+1, 3] - stations[i, 3]` and
+    `drive_soc_steps = set_soc_index(stations[i, 4] - stations[i+1, 4])`. An unmerged list makes
+    both negative wherever a parking lot sits just behind a charging station, crediting the HOS
+    clocks and the battery for driving instead of charging them (measured before this sort: 0.9% of
+    consecutive pairs stepped backwards, worst -792 m, a third of agents affected). Harmless while
+    every detour was zero, not once the legs are real.
     """
     seg_idx = 0
     n = len(segments)
@@ -535,6 +548,8 @@ def map_stations_to_segments(segments, stations, station_type=StationType.public
 
     idxs = np.searchsorted(dist_seg_out, dists_stations, side='left')
     idxs = np.clip(idxs, 0, n - 1)
+
+    touched_segments = set()
 
     for s in range(len(stations)):
         d = stations[s][3]  # dist_along_route
@@ -567,5 +582,13 @@ def map_stations_to_segments(segments, stations, station_type=StationType.public
             st = [sid, lat, lon, d, time_at, frac, t_detour, d_detour, station_type, t_detour_back, d_detour_back]  # station info with mapping details
             # attach copied station to segment
             seg[9].append(st)
-                
+            touched_segments.add(seg_idx)
+
+    # Re-merge by position along the route (see docstring). Only the segments this call appended
+    # to need it, and fewer than 5% of a route's segments carry any station at all.
+    for seg_idx in touched_segments:
+        stations_on_segment = segments[seg_idx][9]
+        if len(stations_on_segment) > 1:
+            stations_on_segment.sort(key=lambda st: st[3])
+
     return segments
