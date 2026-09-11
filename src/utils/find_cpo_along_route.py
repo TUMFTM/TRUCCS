@@ -151,8 +151,23 @@ def find_charging_stations_along_route(route_edge_ids, route_coordinates, statio
 
     dist_along_route is the projection of the station's own position onto the route line. That is
     deliberately not the route exit the detour starts from: it is the point at which the vehicle
-    is modelled as leaving/rejoining the route for this stop, and the off-route travel it costs is
-    carried by the two detour legs instead of being folded into the position.
+    is modelled as leaving *and* rejoining the route for this stop, and the off-route travel it
+    costs is carried by the two detour legs instead of being folded into the position.
+
+    Projecting the ramps instead was considered and rejected. Writing off/on for the off- and
+    on-ramp positions along the route, P for the projection and F/B for the two legs, a real truck
+    covers off + F + B + (P - on) by the time it reaches P, and this model covers P + F + B. The
+    difference is exactly (on - off): P cancels, so the error does not depend on how far off-route
+    the station is, how long its detour is, or which carriageway it is on - only on how far apart
+    the two ramps are, which is a few hundred metres for a service area and similarly small for a
+    far-carriageway stop reached and left via the same interchange. The route position after the
+    stop is P in both cases, so nothing accumulates across stops; what remains is an ordering
+    effect, in that the (P - off) stretch of mainline is driven before the stop rather than after.
+
+    Projecting the ramps would buy back only that same (on - off), and would cost a second route
+    position per stop plus a genuine modelling ambiguity: since on != off, a stop can have its
+    on-ramp *behind* its off-ramp, and the vehicle would then have to either drive the mainline
+    backwards or skip it. Not worth trading a bounded offset for that.
     """
     if route_geometry_3035 is not None:
         # Use pre-transformed geometry if provided
