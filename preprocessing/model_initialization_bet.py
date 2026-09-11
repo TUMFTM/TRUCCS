@@ -363,30 +363,32 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
             # Sort results by index and extract processed segments
             results.sort(key=lambda x: x[0])
             chunk_route_segments = [result[1] for result in results]
-            # None/0.0 for a row unless find_longest_inarea_stretch reduced it to a single in-area
-            # stretch (see process_single_route) - the truncated_*/extra_dist_*_m fields then
-            # override that row's route_length_m/origin+destination_location/distance_before_entry+
-            # distance_after_exit below instead of the untruncated GraphHopper values.
-            chunk_truncated_lengths = [result[3] for result in results]
-            chunk_truncated_destinations = [result[4] for result in results]
-            chunk_truncated_origins = [result[5] for result in results]
+            # Length/origin/destination of the alternative process_single_route actually
+            # selected, which is the only place that knows selected_idx - the values read off
+            # route_distance_m/route_coordinates above are alternative 0's. They override that
+            # row's route_length_m/origin+destination_location below for every successfully
+            # processed row (None only on process_single_route's exception path). extra_dist_*_m
+            # is 0.0 unless find_longest_inarea_stretch also reduced the row to a single in-area
+            # stretch, in which case it is folded into distance_before_entry/distance_after_exit.
+            chunk_selected_lengths = [result[3] for result in results]
+            chunk_selected_destinations = [result[4] for result in results]
+            chunk_selected_origins = [result[5] for result in results]
             chunk_extra_before = [result[6] for result in results]
             chunk_extra_after = [result[7] for result in results]
         else:
             chunk_route_segments = [routes_list_chunk_valid.at[idx, 'route_segments'] for idx in range(len(routes_list_chunk_valid))]
-            chunk_truncated_lengths = [None] * len(routes_list_chunk_valid)
-            chunk_truncated_destinations = [None] * len(routes_list_chunk_valid)
-            chunk_truncated_origins = [None] * len(routes_list_chunk_valid)
+            chunk_selected_lengths = [None] * len(routes_list_chunk_valid)
+            chunk_selected_destinations = [None] * len(routes_list_chunk_valid)
+            chunk_selected_origins = [None] * len(routes_list_chunk_valid)
             chunk_extra_before = [0.0] * len(routes_list_chunk_valid)
             chunk_extra_after = [0.0] * len(routes_list_chunk_valid)
 
         # Re-check min_route_distance/min_route_distance_total against each tour's *final*
-        # length/before/after: unchanged for rows find_longest_inarea_stretch didn't touch, or
-        # the shorter in-area length plus the original distance_before_entry/distance_after_exit
-        # with the newly-excluded stretch folded in (see process_single_route) for rows it did.
-        # Rows that no longer clear the thresholds are dropped here instead of written out, and
-        # reported back via n_rejected so the caller can resample replacements (see the __main__
-        # retry loop).
+        # length/before/after: the selected alternative's length, plus the original
+        # distance_before_entry/distance_after_exit with any newly-excluded stretch folded in
+        # (see process_single_route). Rows that no longer clear the thresholds are dropped here
+        # instead of written out, and reported back via n_rejected so the caller can resample
+        # replacements (see the __main__ retry loop).
         dist_before_chunk = df_chunk_valid['dist_before_entry'].tolist()
         dist_after_chunk = df_chunk_valid['dist_after_exit'].tolist()
         min_route_distance_m = params['min_route_distance'] * 1000
@@ -396,16 +398,14 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
         final_after_chunk = []
         keep_mask = []
         for idx in range(len(routes_list_chunk_valid)):
-            truncated_len = chunk_truncated_lengths[idx]
-            if truncated_len is not None:
-                chunk_route_lengths_m[idx] = truncated_len
-                chunk_origin_locations[idx] = chunk_truncated_origins[idx]
-                chunk_destination_locations[idx] = chunk_truncated_destinations[idx]
-                final_before = dist_before_chunk[idx] + chunk_extra_before[idx]
-                final_after = dist_after_chunk[idx] + chunk_extra_after[idx]
-            else:
-                final_before = dist_before_chunk[idx]
-                final_after = dist_after_chunk[idx]
+            selected_len = chunk_selected_lengths[idx]
+            if selected_len is not None:
+                chunk_route_lengths_m[idx] = selected_len
+                chunk_origin_locations[idx] = chunk_selected_origins[idx]
+                chunk_destination_locations[idx] = chunk_selected_destinations[idx]
+            # 0.0 unless the row was also reduced to a single in-area stretch
+            final_before = dist_before_chunk[idx] + chunk_extra_before[idx]
+            final_after = dist_after_chunk[idx] + chunk_extra_after[idx]
             final_before_chunk.append(final_before)
             final_after_chunk.append(final_after)
             total_len = final_before + chunk_route_lengths_m[idx] + final_after
@@ -770,6 +770,16 @@ def _init_route_worker(transformer, transformer_reverse, stations_np, parking_lo
     )
 
 
+def _alt_route_length(route_distance_m, alt_idx):
+    """GraphHopper's reported length of one route alternative.
+
+    route_distance_m is a per-alternative list when alternatives were requested and a bare
+    float otherwise, so callers cannot index it unconditionally."""
+    if isinstance(route_distance_m, (list, tuple)):
+        return route_distance_m[alt_idx]
+    return route_distance_m
+
+
 def process_single_route(args):
     """Process a single route with charging station mapping. Everything other than (idx, route)
     comes from _worker_ctx, populated once per worker by _init_route_worker - see its docstring."""
@@ -855,7 +865,7 @@ def process_single_route(args):
             route_lengths = route_dict.get('route_distance_m')
             best_key = None
             for alt_idx in range(n_alts):
-                alt_length = route_lengths[alt_idx] if isinstance(route_lengths, (list, tuple)) else route_lengths
+                alt_length = _alt_route_length(route_lengths, alt_idx)
                 max_gap, n_stations = compute_max_station_gap(all_segments_with_stations[alt_idx], alt_length)
                 key = (max_gap, -n_stations)
                 if best_key is None or key < best_key:
@@ -884,6 +894,22 @@ def process_single_route(args):
         else:
             route_segments_with_parkings = None
 
+        # Length and endpoints of the alternative that was actually selected above. The caller
+        # reads route_distance_m/route_coordinates off alternative 0 (it cannot know
+        # selected_idx, which is decided here), so these have to be reported back for *every*
+        # row, not only for the truncated ones below: a row that keeps alternative 0's length
+        # while carrying alternative k's segments hands the simulation two different routes.
+        # The movement model's horizon is distance_to_destination and the planner's is
+        # len(route_segments); when they disagree the truck exhausts one while the other still
+        # shows tens of km to go, and drive() then re-fires "arrived at planned stop" every tick
+        # without ever advancing. Deriving the length from the segment list rather than from
+        # GraphHopper's reported distance makes distance_to_destination == route_segments[-1][5]
+        # hold by construction, which is the invariant the two horizons actually need.
+        selected_length_m = (route_segments_with_stations[-1][5] if route_segments_with_stations
+                             else _alt_route_length(route_dict.get('route_distance_m'), selected_idx))
+        selected_origin = (coords_list[selected_idx][0][0], coords_list[selected_idx][0][1])
+        selected_destination = (coords_list[selected_idx][-1][0], coords_list[selected_idx][-1][1])
+
         # If the selected alternative has an intermediate excursion outside the simulation area
         # longer than max_intermediate_excursion_m (e.g. a detour through a neighboring country
         # with no mapped charging infrastructure - see find_longest_inarea_stretch's docstring),
@@ -893,9 +919,6 @@ def process_single_route(args):
         # the route but now falls before/after the kept stretch is folded into
         # extra_dist_before_m/extra_dist_after_m instead of being discarded, so the caller adds
         # it to distance_before_entry/distance_after_exit rather than zeroing them.
-        truncated_length_m = None
-        truncated_origin = None
-        truncated_destination = None
         extra_dist_before_m = 0.0
         extra_dist_after_m = 0.0
         stretch = find_longest_inarea_stretch(
@@ -908,13 +931,13 @@ def process_single_route(args):
             route_segments_with_stations = _trim_and_reindex_segments(route_segments_with_stations, start_dist_m, end_dist_m)
             if route_segments_with_parkings is not None:
                 route_segments_with_parkings = _trim_and_reindex_segments(route_segments_with_parkings, start_dist_m, end_dist_m)
-            truncated_length_m = route_segments_with_stations[-1][5] if route_segments_with_stations else max(end_dist_m - start_dist_m, 0.0)
-            truncated_origin = (start_lon, start_lat)
-            truncated_destination = (end_lon, end_lat)
+            selected_length_m = route_segments_with_stations[-1][5] if route_segments_with_stations else max(end_dist_m - start_dist_m, 0.0)
+            selected_origin = (start_lon, start_lat)
+            selected_destination = (end_lon, end_lat)
             extra_dist_before_m = start_dist_m
             extra_dist_after_m = max(total_length_m - end_dist_m, 0.0)
 
-        return (idx, route_segments_with_stations, route_segments_with_parkings, truncated_length_m, truncated_destination, truncated_origin, extra_dist_before_m, extra_dist_after_m)
+        return (idx, route_segments_with_stations, route_segments_with_parkings, selected_length_m, selected_destination, selected_origin, extra_dist_before_m, extra_dist_after_m)
     except Exception as e:
         print(f"Error processing route {idx}: {e}")
         return (idx, route['route_segments'], None, None, None, None, 0.0, 0.0)
