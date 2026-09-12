@@ -18,8 +18,22 @@ class BaseMovement(ABC):
         """Update the agent's state according to this movement strategy"""
         pass
 
-    def update_bet_state(self) -> None:
-        """Update the agent's activity and goal state upon arrival at the planned stop."""
+    def update_bet_state(self, reached_destination: bool = False) -> None:
+        """Update the agent's activity and goal state upon arrival at the planned stop.
+
+        reached_destination separates the two arrivals the drive loops call this for: at the
+        planned stop (False) and at the end of the route (True). Deriving the outcome from
+        planned_charging_stop alone is only correct for the first. A truck that runs out of
+        distance_to_destination while its plan still points at a public CPO gets marked
+        arrived_cpo, drives the detour, returns, replans the same stop and repeats -- forever,
+        because `remaining` is already 0 and no drive() call can advance it. The caller knows
+        which arrival it is; without this argument that knowledge is thrown away.
+
+        The correction is applied after the dispatch below rather than instead of it, so that the
+        plan shapes that already resolve a route-end arrival (no_stop at the exit node, and any
+        stop at a depot) keep the exact activity_goal they set today; only a plan that resolves
+        to something else, or to nothing at all, is overridden.
+        """
         if self.agent.planned_charging_stop.stop_type == StopType.charging_and_resting:
             if self.agent.planned_charging_stop.break_type != BreakType.full_rest:
                 self.agent.activity_goal = BETActivityGoal.onroute_break
@@ -49,6 +63,21 @@ class BaseMovement(ABC):
             self.agent.activity_goal = BETActivityGoal.driving
             self.agent.activity = BETActivity.arrived_destination
 
+        if reached_destination and self.agent.activity != BETActivity.arrived_destination:
+            # The truck is physically at the end of its route but the plan resolved to a stop
+            # somewhere else (or, with an empty plan, to nothing). Letting that stand is what
+            # produces the spin: arrived_cpo -> detour -> replan the same stop -> repeat, with
+            # `remaining` already 0 so no drive() call can ever advance it. End the tour instead.
+            # At most one line per agent: BETAgent.step removes the agent on the step after
+            # arrived_destination, so this cannot repeat.
+            stop = self.agent.planned_charging_stop
+            print(f"Warning: BET {self.agent.unique_id} reached the end of its route with an unresolved "
+                  f"plan (station {stop.station_id}, stop_type {stop.stop_type}, "
+                  f"{stop.distance_to_route_exit / 1000:.1f} km further along the route); ending the tour. "
+                  f"Check that route_segments and distance_to_destination describe the same route.")
+            self.agent.activity_goal = BETActivityGoal.driving
+            self.agent.activity = BETActivity.arrived_destination
+
         return
 
     def _handle_no_road_segment(self, seg_idx: int, t_rem: float):
@@ -75,7 +104,7 @@ class BaseMovement(ABC):
             if seg_idx >= len(self.agent.route_segments):
                 self.agent.route_state[0] = seg_idx - 1
                 self.agent.route_state[4] = 1.0
-                self.update_bet_state()
+                self.update_bet_state(reached_destination=True)
                 return 0.0, True
             self.agent.route_state[0] = seg_idx
             self.agent.route_state[4] = 0.0
@@ -96,7 +125,7 @@ class BaseMovement(ABC):
             if seg_idx >= len(self.agent.route_segments):
                 self.agent.route_state[0] = seg_idx - 1
                 self.agent.route_state[4] = 1.0
-                self.update_bet_state()
+                self.update_bet_state(reached_destination=True)
                 return 0.0, True
             self.agent.route_state[0] = seg_idx
             self.agent.route_state[4] = 0.0
@@ -176,7 +205,7 @@ class BETMovementAccelerationModel(BaseMovement):
                     self.agent.velocity = 0.0
                     self.agent.route_state[0] = seg_idx - 1
                     self.agent.route_state[4] = 1.0
-                    self.update_bet_state()
+                    self.update_bet_state(reached_destination=True)
                     break
                 else:
                     self.agent.traveled_distance = seg[5]
@@ -226,7 +255,9 @@ class BETMovementAccelerationModel(BaseMovement):
                         self.agent.route_state[4] = float((dist_target - seg[4]) / (seg[5] - seg[4])) if (seg[5] - seg[4]) > 0 else 0.0
                     self.agent.velocity = 0.0
                     self.agent.dt_carryover = t_rem
-                    self.update_bet_state()
+                    # The two are mutually exclusive (reached_destination is only set when no
+                    # station was found on this segment), so this says which arrival it is.
+                    self.update_bet_state(reached_destination=reached_destination)
                     break
                 else:
                     # advance to next segment
@@ -236,7 +267,7 @@ class BETMovementAccelerationModel(BaseMovement):
                         self.agent.velocity = 0.0
                         self.agent.route_state[0] = seg_idx - 1
                         self.agent.route_state[4] = 1.0
-                        self.update_bet_state()
+                        self.update_bet_state(reached_destination=True)
                         break
                     else:
                         self.agent.route_state[0] = seg_idx
@@ -318,7 +349,9 @@ class BETMovementSimpleModel(BaseMovement):
                         self.agent.route_state[4] = float((dist_target - seg[4]) / (seg[5] - seg[4])) if (seg[5] - seg[4]) > 0 else 0.0
                     self.agent.velocity = 0.0
                     self.agent.dt_carryover = t_rem
-                    self.update_bet_state()
+                    # The two are mutually exclusive (reached_destination is only set when no
+                    # station was found on this segment), so this says which arrival it is.
+                    self.update_bet_state(reached_destination=reached_destination)
                     break
                 else:
                     # advance to next segment
@@ -328,7 +361,7 @@ class BETMovementSimpleModel(BaseMovement):
                         self.agent.velocity = 0.0
                         self.agent.route_state[0] = seg_idx - 1
                         self.agent.route_state[4] = 1.0
-                        self.update_bet_state()
+                        self.update_bet_state(reached_destination=True)
                         break
                     else:
                         self.agent.route_state[0] = seg_idx
@@ -346,7 +379,7 @@ class BETMovementSimpleModel(BaseMovement):
                     self.agent.velocity = 0.0
                     self.agent.route_state[0] = seg_idx - 1
                     self.agent.route_state[4] = 1.0
-                    self.update_bet_state()
+                    self.update_bet_state(reached_destination=True)
                     break
                 else:
                     self.agent.traveled_distance = seg[5]
@@ -448,7 +481,9 @@ class BETMovementBasicModel(BaseMovement):
                         self.agent.route_state[4] = float((dist_target - seg[4]) / (seg[5] - seg[4])) if (seg[5] - seg[4]) > 0 else 0.0
                     self.agent.velocity = 0.0
                     self.agent.dt_carryover = t_rem
-                    self.update_bet_state()
+                    # The two are mutually exclusive (reached_destination is only set when no
+                    # station was found on this segment), so this says which arrival it is.
+                    self.update_bet_state(reached_destination=reached_destination)
                     break
                 else:
                     # advance to next segment
@@ -458,7 +493,7 @@ class BETMovementBasicModel(BaseMovement):
                         self.agent.velocity = 0.0
                         self.agent.route_state[0] = seg_idx - 1
                         self.agent.route_state[4] = 1.0
-                        self.update_bet_state()
+                        self.update_bet_state(reached_destination=True)
                         break
                     else:
                         self.agent.route_state[0] = seg_idx
@@ -476,7 +511,7 @@ class BETMovementBasicModel(BaseMovement):
                     self.agent.velocity = 0.0
                     self.agent.route_state[0] = seg_idx - 1
                     self.agent.route_state[4] = 1.0
-                    self.update_bet_state()
+                    self.update_bet_state(reached_destination=True)
                     break
                 else:
                     self.agent.traveled_distance = seg[5]
