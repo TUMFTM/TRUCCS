@@ -219,8 +219,15 @@ def calc_pre_route_stats(dist_before_entry, velocity, battery_energy, consumptio
 
     # When partial-day driving time is close to the daily maximum, an overnight
     # rest is required before the vehicle can continue into the simulation area.
+    # That rest is taken at the boundary, so the truck enters on a fresh clock: both counters
+    # restart, exactly as they do for every full day stripped above. Charging the 11 h to the
+    # global clock while leaving the counters at their pre-rest value let trucks enter the area
+    # already at (measured: 9.00 h) or just under the daily limit, where the stuck check fires
+    # within a kilometre - 10 of 1000 agents entered in that state, 2 of them past the margin.
     overnight_needed = nz & (td_total >= t_day_s - t_threshold_overnight_s)
     tt_total = np.where(overnight_needed, tt_total + t_overnight_s, tt_total)
+    td_before = np.where(overnight_needed, 0.0, td_before)
+    td_total = np.where(overnight_needed, 0.0, td_total)
 
     time_global = time_global_full_days + tt_total
 
