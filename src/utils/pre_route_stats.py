@@ -1,14 +1,6 @@
 import numpy as np
 
-
-# --- Previous implementation: HOS-break-vs-charging-limited branching model -------------------
-# Kept for reference / rollback. Superseded by the active version below, which decouples
-# pre-entry timing (pure HOS regulation, independent of battery/consumption/powertrain) from
-# pre-entry SOC (pure distance/battery modulo cycle, independent of HOS) - see conversation with
-# user for rationale: coupling the two meant every electric battery-capacity variant needed its
-# own matched diesel reference run, and ICE trucks (zero consumption) needed special-casing to
-# avoid dividing by zero.
-#
+# Previous implementation: HOS-break-vs-charging-limited branching model
 # def calc_pre_route_stats(dist_before_entry, velocity, battery_energy, consumption_per_m, params):
 #     """Compute pre-route SOC, driving time, and start-time-of-day offset for each BET
 #     before it enters the simulation area. Vectorized over agents.
@@ -188,7 +180,7 @@ def calc_pre_route_stats(dist_before_entry, velocity, battery_energy, consumptio
     n = len(dist)
     nz = dist > 0.0
 
-    # --- Timing: pure HOS regulation, independent of battery/consumption/powertrain ---
+    # Timing: pure HOS regulation, independent of battery/consumption/powertrain
     td_before = np.zeros(n)
     td_total = np.zeros(n)
     tt_total = np.zeros(n)
@@ -197,10 +189,7 @@ def calc_pre_route_stats(dist_before_entry, velocity, battery_energy, consumptio
     within_break = nz & (dist < d_break)
 
     if past_break.any():
-        # A pre-entry leg can span more than one break cycle (e.g. a long distance_before_entry
-        # needing several 4.5h-minus-margin stretches) - strip as many full cycles as needed so
-        # after_break is the true remainder since the truck's *last* break, not a stale leftover
-        # from a stripped-but-uncounted earlier cycle.
+        # Strip as many full break cycles as needed
         n_breaks_taken = np.floor(dist[past_break] / d_break[past_break])
         after_break = dist[past_break] - n_breaks_taken * d_break[past_break]
         td_before[past_break] = after_break / velocity[past_break]
@@ -217,13 +206,8 @@ def calc_pre_route_stats(dist_before_entry, velocity, battery_energy, consumptio
     td_total = np.round(td_total / delta_t) * delta_t
     tt_total = np.round(tt_total / delta_t) * delta_t
 
-    # When partial-day driving time is close to the daily maximum, an overnight
-    # rest is required before the vehicle can continue into the simulation area.
-    # That rest is taken at the boundary, so the truck enters on a fresh clock: both counters
-    # restart, exactly as they do for every full day stripped above. Charging the 11 h to the
-    # global clock while leaving the counters at their pre-rest value let trucks enter the area
-    # already at (measured: 9.00 h) or just under the daily limit, where the stuck check fires
-    # within a kilometre - 10 of 1000 agents entered in that state, 2 of them past the margin.
+    # When partial-day driving time is close to the daily maximum, an overnight rest is required before the vehicle can continue into the simulation area
+    # That rest is taken at the boundary and time driving reset to 0
     overnight_needed = nz & (td_total >= t_day_s - t_threshold_overnight_s)
     tt_total = np.where(overnight_needed, tt_total + t_overnight_s, tt_total)
     td_before = np.where(overnight_needed, 0.0, td_before)

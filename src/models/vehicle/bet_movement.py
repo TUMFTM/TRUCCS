@@ -19,21 +19,7 @@ class BaseMovement(ABC):
         pass
 
     def update_bet_state(self, reached_destination: bool = False) -> None:
-        """Update the agent's activity and goal state upon arrival at the planned stop.
-
-        reached_destination separates the two arrivals the drive loops call this for: at the
-        planned stop (False) and at the end of the route (True). Deriving the outcome from
-        planned_charging_stop alone is only correct for the first. A truck that runs out of
-        distance_to_destination while its plan still points at a public CPO gets marked
-        arrived_cpo, drives the detour, returns, replans the same stop and repeats -- forever,
-        because `remaining` is already 0 and no drive() call can advance it. The caller knows
-        which arrival it is; without this argument that knowledge is thrown away.
-
-        The correction is applied after the dispatch below rather than instead of it, so that the
-        plan shapes that already resolve a route-end arrival (no_stop at the exit node, and any
-        stop at a depot) keep the exact activity_goal they set today; only a plan that resolves
-        to something else, or to nothing at all, is overridden.
-        """
+        """Update the agent's activity and goal state upon arrival at the planned stop."""
         if self.agent.planned_charging_stop.stop_type == StopType.charging_and_resting:
             if self.agent.planned_charging_stop.break_type != BreakType.full_rest:
                 self.agent.activity_goal = BETActivityGoal.onroute_break
@@ -59,17 +45,11 @@ class BaseMovement(ABC):
                 self.agent.activity = BETActivity.arrived_destination
 
         elif self.agent.planned_charging_stop.stop_type == StopType.no_stop:
-            # if self.agent.planned_charging_stop.station_type == StationType.exit_node:
             self.agent.activity_goal = BETActivityGoal.driving
             self.agent.activity = BETActivity.arrived_destination
 
         if reached_destination and self.agent.activity != BETActivity.arrived_destination:
-            # The truck is physically at the end of its route but the plan resolved to a stop
-            # somewhere else (or, with an empty plan, to nothing). Letting that stand is what
-            # produces the spin: arrived_cpo -> detour -> replan the same stop -> repeat, with
-            # `remaining` already 0 so no drive() call can ever advance it. End the tour instead.
-            # At most one line per agent: BETAgent.step removes the agent on the step after
-            # arrived_destination, so this cannot repeat.
+            # The truck is physically at the end of its route but the plan resolved to a stop somewhere else (or, with an empty plan, to nothing)
             stop = self.agent.planned_charging_stop
             print(f"Warning: BET {self.agent.unique_id} reached the end of its route with an unresolved "
                   f"plan (station {stop.station_id}, stop_type {stop.stop_type}, "
@@ -82,20 +62,6 @@ class BaseMovement(ABC):
 
     def _handle_no_road_segment(self, seg_idx: int, t_rem: float):
         """Advance through a no-road-driving segment (e.g. ferry) using time-based progress.
-
-        time_driving, time_driving_total and soc are intentionally not updated - the vehicle is a
-        passenger on the ferry, not driving. distance_to_destination is reduced proportionally to
-        the ferry's geographic distance (seg[5] - seg[4]) as time progresses, and traveled_distance
-        is raised by exactly the same amount: it is not an odometer but the cumulative route-position
-        axis every other reader compares against seg[4]/seg[5] (dist_station, dist_destination,
-        route_state[4]), and the segment table's cumulative distances include the crossing. Leaving
-        it behind desynchronised the two axes by the ferry's length for the rest of the route:
-        route_state[4] went to -1033 on a short post-ferry segment, which the planner reads as
-        proportion_traveled0 and turns into a whole ferry length of phantom distance and
-        consumption on every later scan, and the route-end test (traveled + distance_to_destination
-        <= seg[5]) fired that same length early, ending tours with a stop still planned ahead.
-        route_state[4] tracks the elapsed fraction of the segment duration so progress
-        is correctly resumed across steps.
 
         Returns (t_rem_remaining, should_break) where should_break=True means the
         caller should break out of the while-loop, False means continue to the next segment.
