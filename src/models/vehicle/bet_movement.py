@@ -83,10 +83,17 @@ class BaseMovement(ABC):
     def _handle_no_road_segment(self, seg_idx: int, t_rem: float):
         """Advance through a no-road-driving segment (e.g. ferry) using time-based progress.
 
-        time_driving, time_driving_total, traveled_distance, and soc are intentionally
-        not updated - the vehicle is a passenger on the ferry, not driving.
-        distance_to_destination is reduced proportionally to the ferry's geographic
-        distance (seg[5] - seg[4]) as time progresses.
+        time_driving, time_driving_total and soc are intentionally not updated - the vehicle is a
+        passenger on the ferry, not driving. distance_to_destination is reduced proportionally to
+        the ferry's geographic distance (seg[5] - seg[4]) as time progresses, and traveled_distance
+        is raised by exactly the same amount: it is not an odometer but the cumulative route-position
+        axis every other reader compares against seg[4]/seg[5] (dist_station, dist_destination,
+        route_state[4]), and the segment table's cumulative distances include the crossing. Leaving
+        it behind desynchronised the two axes by the ferry's length for the rest of the route:
+        route_state[4] went to -1033 on a short post-ferry segment, which the planner reads as
+        proportion_traveled0 and turns into a whole ferry length of phantom distance and
+        consumption on every later scan, and the route-end test (traveled + distance_to_destination
+        <= seg[5]) fired that same length early, ending tours with a stop still planned ahead.
         route_state[4] tracks the elapsed fraction of the segment duration so progress
         is correctly resumed across steps.
 
@@ -100,6 +107,7 @@ class BaseMovement(ABC):
         if ferry_duration <= 0.0:
             # Zero-duration segment: skip instantly without consuming any time
             self.agent.distance_to_destination -= ferry_geo_dist
+            self.agent.traveled_distance += ferry_geo_dist
             seg_idx += 1
             if seg_idx >= len(self.agent.route_segments):
                 self.agent.route_state[0] = seg_idx - 1
@@ -117,7 +125,11 @@ class BaseMovement(ABC):
         t_rem -= dt_ferry
 
         if ferry_geo_dist > 0.0:
-            self.agent.distance_to_destination -= ferry_geo_dist * (dt_ferry / ferry_duration)
+            # One expression for both counters, so traveled + remaining stays exact across the
+            # crossing instead of drifting by the rounding of two separate products.
+            dist_step = ferry_geo_dist * (dt_ferry / ferry_duration)
+            self.agent.distance_to_destination -= dist_step
+            self.agent.traveled_distance += dist_step
 
         if (ferry_duration - new_elapsed) <= 1e-3:
             # Ferry crossing complete - advance to the next segment

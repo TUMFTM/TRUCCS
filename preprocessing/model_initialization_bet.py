@@ -389,6 +389,14 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
         # (see process_single_route). Rows that no longer clear the thresholds are dropped here
         # instead of written out, and reported back via n_rejected so the caller can resample
         # replacements (see the __main__ retry loop).
+        #
+        # min_route_distance is measured against the distance actually *driven* in the area, so
+        # no-road segments (ferries) do not count towards it: the truck spends no energy and passes
+        # no station while it is a passenger, so a tour that only clears the threshold by way of a
+        # sea crossing contributes nothing to charging demand. That also drops pure crossings (the
+        # Sassnitz-Swinoujscie ferry produced two in a 1000-agent population), whose road distance
+        # is 0 - they can never satisfy soc_exit either, leaving the planner returning an empty
+        # plan on every retry for the whole tour.
         dist_before_chunk = df_chunk_valid['dist_before_entry'].tolist()
         dist_after_chunk = df_chunk_valid['dist_after_exit'].tolist()
         min_route_distance_m = params['min_route_distance'] * 1000
@@ -409,7 +417,17 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
             final_before_chunk.append(final_before)
             final_after_chunk.append(final_after)
             total_len = final_before + chunk_route_lengths_m[idx] + final_after
-            keep_mask.append(chunk_route_lengths_m[idx] >= min_route_distance_m and total_len >= min_route_distance_total_m)
+            # seg[8] is no_road_driving, seg[4]/seg[5] its cumulative distance in/out. An empty
+            # segment list means route processing is off, in which case there is nothing to
+            # subtract and the selected alternative's full in-area length is checked as before.
+            # total_len keeps counting the crossing: it stands for how long the whole tour is, not
+            # for how much of it is driven inside the area.
+            segments = chunk_route_segments[idx]
+            segments = segments if isinstance(segments, (list, tuple)) else []
+            road_length_m = (sum(seg[5] - seg[4] for seg in segments if not seg[8]) if segments
+                             else chunk_route_lengths_m[idx])
+            keep_mask.append(road_length_m >= min_route_distance_m
+                             and total_len >= min_route_distance_total_m)
 
         n_rejected += sum(1 for k in keep_mask if not k)
         global_indices = [g for g, k in zip(global_indices, keep_mask) if k]
