@@ -360,6 +360,16 @@ def create_state_log_reporters(bet_columns: list | None = None):
         "queue_spots_mcs": lambda agent: serialize_memo(agent, "queue_spots_mcs", agent.queue_spots_mcs),
         "queue_spots_lpc": lambda agent: serialize_memo(agent, "queue_spots_lpc", agent.queue_spots_lpc),
         "cpo_reserved_queue": lambda agent: serialize_memo(agent, "cpo_reserved_queue", list(agent.cpo_reserved_queue)) if hasattr(agent, "cpo_reserved_queue") else "",
+        # A CPO runs its own parking lot -- same deque, same assign_spots, same waiting-time
+        # estimate as a PARKING agent -- but only n_parking above was ever reported, so its queue
+        # and capacity were invisible in the output while CPO sites hold 16771 of the network's
+        # spots against 30545 at public lots. Mirrors the parking_state_reporter entries below so
+        # the two lot types can be analysed with the same code.
+        "n_queueing_parking": 'n_queueing_parking',
+        "parking_spots_available": 'parking_spots_available',
+        "parking_spots": lambda agent: serialize_memo(agent, "parking_spots", [list(agent.parking_spots)]),
+        "queue_spots_parking": lambda agent: serialize_memo(agent, "queue_spots_parking", agent.queue_spots_parking),
+        "waiting_time_approx_parking": 'waiting_time_approx_parking',
         # "reservation_schedule": lambda agent: serialize_array(agent.reservation_system.reservation_schedule),
     }
 

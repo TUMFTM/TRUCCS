@@ -49,12 +49,10 @@ class BaseMovement(ABC):
             self.agent.activity = BETActivity.arrived_destination
 
         if reached_destination and self.agent.activity != BETActivity.arrived_destination:
-            # The truck is physically at the end of its route but the plan resolved to a stop somewhere else (or, with an empty plan, to nothing)
-            stop = self.agent.planned_charging_stop
-            print(f"Warning: BET {self.agent.unique_id} reached the end of its route with an unresolved "
-                  f"plan (station {stop.station_id}, stop_type {stop.stop_type}, "
-                  f"{stop.distance_to_route_exit / 1000:.1f} km further along the route); ending the tour. "
-                  f"Check that route_segments and distance_to_destination describe the same route.")
+            # The truck is physically at the end of its route while the plan points somewhere else,
+            # or -- the normal case -- nowhere at all: finishing a stop resets planned_charging_stop
+            # to its sentinel, so a stop completed within a few hundred metres of the route end puts
+            # the truck back on the route already at the end, with nothing planned. End the tour.
             self.agent.activity_goal = BETActivityGoal.driving
             self.agent.activity = BETActivity.arrived_destination
 
