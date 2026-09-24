@@ -212,7 +212,7 @@ def create_property_log_reporters():
         'reservation_assignment_policy': lambda agent: agent.cpo_behavior.reservation_assignment_policy,
         'cpo_energy_management': lambda agent: agent.cpo_behavior.cpo_energy_management,
         'additional_services': 'additional_services',
-        'free_time_before_reservation_threshold': lambda agent: serialize_array(agent.free_time_before_reservation_threshold),
+        'reservation_duration_min': lambda agent: serialize_array(agent.reservation_duration_min),
         "charging_price": lambda agent: serialize_array(agent.charging_price),
         'reservation_price': lambda agent: serialize_array(agent.reservation_price),
         'max_cp_blocking_time_approximation': lambda agent: serialize_array(agent.max_cp_blocking_time_approximation),

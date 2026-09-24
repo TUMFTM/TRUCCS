@@ -214,7 +214,6 @@ def create_cpo_df(df_charging_infrastructure, transformer, params, simulation_ar
         "cpo_energy_management": [params["cpo_energy_management"]] * len(cpo_node_ids),
         # 'behavior_intelligence': [params["cpo_behavior_intelligence"]] * len(cpo_node_ids),
         "additional_services": [0.0] * len(cpo_node_ids),
-        "free_time_before_reservation_threshold": [[params["free_time_before_reservation_threshold_ccs"], params["free_time_before_reservation_threshold_mcs"], params["free_time_before_reservation_threshold_lpc"]]] * len(cpo_node_ids),
         "time_split_reservation_schedule": [params['time_split_reservation_schedule'] * 60] * len(cpo_node_ids),  # in [seconds]
         "time_of_day": [datetime.strptime(params['start_time_simulation'], "%Y-%m-%d %H:%M:%S")] * len(cpo_node_ids),
         # "n_cp_available": n_cp_available,                           # [n_cp_available] * len(cpo_node_ids),
