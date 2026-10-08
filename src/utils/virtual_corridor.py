@@ -64,6 +64,11 @@ VIRTUAL_STATION_ID_BASE = -1000
 # An "uncapacitated" station: enough plugs and spots that no planner ever sees them as scarce.
 _UNCAPACITATED = 10_000
 
+# Default wait at a virtual station (virtual_corridor_waiting_time unset): the
+# virtual_corridor_waiting_time_percentile-th percentile of the real network's published waits,
+# per charger type. This is the fallback when that key is missing from the config.
+WAITING_TIME_PERCENTILE_DEFAULT = 75.0
+
 
 def is_virtual_station_id(station_id) -> bool:
     """True for the sentinel ids of virtual corridor stations."""
@@ -125,9 +130,15 @@ class VirtualStation:
 
     def __init__(self, config, charging_price, model=None, waiting_time_s=None):
         """``waiting_time_s`` is a fixed [CCS, MCS, LPC] waiting time in seconds; None means the
-        network mean (see waiting_time_approx), which needs ``model`` for its CPO agents."""
+        network percentile (see waiting_time_approx), which needs ``model`` for its CPO agents."""
         self._model = model
         self._fixed_waiting_time_s = None if waiting_time_s is None else np.asarray(waiting_time_s, dtype=float)
+        percentile = config.get('virtual_corridor_waiting_time_percentile', WAITING_TIME_PERCENTILE_DEFAULT)
+        if percentile is None:
+            percentile = WAITING_TIME_PERCENTILE_DEFAULT
+        if not isinstance(percentile, (int, float)) or not 0.0 <= float(percentile) <= 100.0:
+            raise ValueError(f"virtual_corridor_waiting_time_percentile must be a number in [0, 100], got {percentile!r}.")
+        self._waiting_time_percentile = float(percentile)
         self.unique_id = VIRTUAL_STATION_ID_BASE
         self.config = {
             'ccs_power_max': float(config['ccs_power_max']),
@@ -161,13 +172,14 @@ class VirtualStation:
         A virtual station is uncapacitated, but pricing it as queue-free would bias every planner
         towards stopping abroad: the last virtual station before the border, or the first one
         after it, would beat any real border station that publishes a wait. So by default a virtual
-        stop is charged the current mean of the published waits across the real network (finite
-        values only; 0 while nothing is published), i.e. "abroad is as busy as here on average".
+        stop is charged the ``virtual_corridor_waiting_time_percentile``-th percentile of the real
+        network's currently published waits per charger type (finite values only; 0 while nothing
+        is published), i.e. "abroad is as busy as the busier stations here".
         ``virtual_corridor_waiting_time`` fixes it instead.
         """
         if self._fixed_waiting_time_s is not None:
             return self._fixed_waiting_time_s
-        return self._network_mean_wait()
+        return self._network_percentile_wait()
 
     @property
     def waiting_time_approx_parking(self) -> float:
@@ -181,7 +193,12 @@ class VirtualStation:
                 if getattr(c, 'waiting_time_approx_flag', False) and np.isfinite(c.waiting_time_approx_parking)]
         return float(np.mean(vals)) if vals else 0.0
 
-    def _network_mean_wait(self):
+    def _network_percentile_wait(self):
+        """Per charger type, the ``virtual_corridor_waiting_time_percentile``-th percentile of the
+        published waits of the real stations offering that type (linear interpolation between
+        stations, numpy's default). The network-wide mean is dragged towards zero by the many idle
+        stations, which makes the virtual corridor look cheaper than the busy border stations the
+        planners actually compare it against; a high percentile targets those busy stations."""
         model = self._model
         cpos = getattr(model, 'cpo_by_id', None) if model is not None else None
         if not cpos:
@@ -190,19 +207,23 @@ class VirtualStation:
                           if getattr(c, 'waiting_time_approx_flag', False)], dtype=float)
         if waits.size == 0:
             return np.zeros(3, dtype=float)
-        # Column-wise mean over finite entries only (inf marks "no such plug" at a station).
-        finite = np.isfinite(waits)
-        counts = finite.sum(axis=0)
-        sums = np.where(finite, waits, 0.0).sum(axis=0)
-        return np.where(counts > 0, sums / np.maximum(counts, 1), 0.0)
+        waits = waits.reshape(-1, 3)
+        out = np.zeros(3, dtype=float)
+        for k in range(3):
+            # inf marks "no such plug" at a station; only published, finite waits count.
+            col = waits[:, k]
+            col = col[np.isfinite(col)]
+            if col.size:
+                out[k] = float(np.percentile(col, self._waiting_time_percentile))
+        return out
 
     @classmethod
     def from_config(cls, config, cpo_agents=(), model=None) -> "VirtualStation":
         """Price defaults to the mean of the run's CPO prices per charger type, so a virtual stop is
         neither a bargain nor a penalty against the real network; ``virtual_corridor_charging_price``
-        (one value or [CCS, MCS, LPC]) overrides it. Waiting time defaults to the network mean at
-        planning time (see waiting_time_approx); ``virtual_corridor_waiting_time`` [min], one value
-        or [CCS, MCS, LPC], fixes it."""
+        (one value or [CCS, MCS, LPC]) overrides it. Waiting time defaults to the mean wait of the
+        busiest real stations at planning time (see waiting_time_approx);
+        ``virtual_corridor_waiting_time`` [min], one value or [CCS, MCS, LPC], fixes it."""
         waiting = config.get('virtual_corridor_waiting_time')
         if waiting is None:
             waiting_time_s = None
