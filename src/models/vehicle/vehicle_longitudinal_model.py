@@ -108,26 +108,11 @@ class VehicleLongitudinalModel:
         
         velocity_avg = velocity_is if acceleration==0.0 else (velocity_is + acceleration * dt * 0.5)
 
-        # velocity_avg = velocity_is if acceleration==0.0 else (velocity_is + acceleration * dt * 0.5)
-        # if acceleration == 0.0:
-        #     velocity_avg = velocity_is
-        # elif velocity_target is not None and (velocity_is + acceleration * dt > velocity_target):
-        #     # Limit acceleration to not overshoot target velocity
-        #     acceleration = (velocity_target - velocity_is) / dt
-        #     velocity_avg = (velocity_is + velocity_target) * 0.5
-        # elif velocity_target is not None and (velocity_is + acceleration * dt < velocity_target):
-        #     # Limit negative acceleration to not overshoot target velocity
-        #     acceleration = (velocity_target - velocity_is) / dt
-        #     velocity_avg = (velocity_is + velocity_target) * 0.5
-        # else:
-        #     velocity_avg = velocity_is + acceleration * dt * 0.5
-
         total_force = self.calculate_forces(
             velocity=velocity_avg,
             acceleration=acceleration if acceleration != 0.0 else 0.0,
             elevation_grade=elevation_grade if elevation_grade is not None else 0.0
             )
-
 
         # Account for regenerative breaking:
         if total_force < 0.0:

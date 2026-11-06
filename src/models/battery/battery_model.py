@@ -31,8 +31,7 @@ class BatteryModelSimple(BatteryModelBase):
             soc_start, soc_target, charging_power,
             vehicle_class.charging_curve_target_c_rate[charger_type.value],
             vehicle_class.charging_curve_hull_soc, vehicle_class.charging_curve_hull_c_rate,
-            battery_capacity, vehicle_class.vehicle_voltage, vehicle_class.efficiency_charging,
-            self.agent.battery_class.pack_voltage_nom,
+            battery_capacity, self.agent.battery_class.pack_voltage_nom, vehicle_class.efficiency_charging,
             timestep, substeps, soc_threshold, max_time_needed)
 
     
@@ -59,7 +58,7 @@ class BatteryModelSimple(BatteryModelBase):
 
             ## Current limitation from charging station power limit and OCV-curve (CC-CV charging)
             charging_power_max = -station_power_max * 1000 * self.agent.vehicle_class.efficiency_charging
-            electric_current_max_charging_station = charging_power_max / self.agent.vehicle_class.vehicle_voltage  # in A
+            electric_current_max_charging_station = charging_power_max / self.agent.battery_class.pack_voltage_nom  # in A
 
             ## Limit battery current (both bounds are negative; the tighter constraint is the less-negative one)
             battery_current = max(electric_current_max_c_rate, electric_current_max_charging_station)
@@ -67,9 +66,14 @@ class BatteryModelSimple(BatteryModelBase):
             charging_power = - battery_current * self.agent.battery_class.pack_voltage_nom
             delta_soc = -battery_current * h / (battery_capacity * 3600)
 
-            # Prevent overcharging
+            # Prevent overcharging: trim the overshoot, never turn it into a discharge. Power and
+            # current are scaled by the same fraction, so the energy and C-rate sums only count the
+            # part of the substep the battery actually took, and energy stays consistent with delta SOC.
             if (soc + delta_soc) - soc_goal > 1e-6:
-                delta_soc = max(0.0, soc_goal - soc)   # trim the overshoot, never turn it into a discharge
+                fraction = max(0.0, min(1.0, (soc_goal - soc) / delta_soc)) if delta_soc > 0.0 else 0.0
+                delta_soc *= fraction
+                charging_power *= fraction
+                battery_current *= fraction
 
             soc += delta_soc
             total_energy += charging_power * h
@@ -105,7 +109,7 @@ class BatteryModelSimple(BatteryModelBase):
             power_req = consumption_kWh_km * 3600 * vehicle_velocity  # in W
 
         for _ in range(substeps):
-            battery_current = power_req / self.agent.vehicle_class.vehicle_voltage  # in A
+            battery_current = power_req / self.agent.battery_class.pack_voltage_nom  # in A
             delta_soc = -battery_current * h / (battery_capacity * 3600)
             soc += delta_soc
             total_energy += power_req * h # Convert Ws
@@ -125,7 +129,7 @@ class BatteryModelSimple(BatteryModelBase):
         return _discharge_loop_simple(
             soc0, velocity, dt, valid,
             self.agent.consumption_parametrization[0], self.agent.consumption_parametrization[1],
-            self.agent.vehicle_class.vehicle_voltage, battery_capacity, substeps)
+            self.agent.battery_class.pack_voltage_nom, battery_capacity, substeps)
 
 
 
@@ -185,9 +189,12 @@ class BatteryModelCRate(BatteryModelBase):
             charging_power = - pack_voltage * battery_current
             delta_soc = -battery_current * h / (self.agent.battery_class.battery_capacity * 3600)
 
-            # Prevent overcharging
+            # Prevent overcharging (see BatteryModelSimple.battery_charging)
             if (soc + delta_soc) - soc_goal > 1e-6:
-                delta_soc = max(0.0, soc_goal - soc)   # trim the overshoot, never turn it into a discharge
+                fraction = max(0.0, min(1.0, (soc_goal - soc) / delta_soc)) if delta_soc > 0.0 else 0.0
+                delta_soc *= fraction
+                charging_power *= fraction
+                battery_current *= fraction
 
             soc += delta_soc
             total_energy += charging_power * h
@@ -210,12 +217,9 @@ class BatteryModelCRate(BatteryModelBase):
         total_energy = 0.0
         total_current = 0.0
 
-        # Approaches 2 & 3: power pre-computed by vehicle_model_dt (includes elevation;
-        # approach 3 additionally includes acceleration and regenerative braking).
         if power_req_total is not None:
             power_req = power_req_total
 
-        # Approach 1: empirical step function based on velocity threshold.
         else:
             if vehicle_velocity > 50 / 3.6:
                 consumption_kWh_km = self.agent.consumption_parametrization[1]  # highway, kWh/km
@@ -317,9 +321,12 @@ class BatteryModelOCV(BatteryModelBase):
             charging_power = -charging_power
             delta_soc = -battery_current * h / (self.agent.battery_class.battery_capacity * 3600)
 
-            # Prevent overcharging
+            # Prevent overcharging (see BatteryModelSimple.battery_charging)
             if (soc + delta_soc) - soc_goal > 1e-6:
-                delta_soc = max(0.0, soc_goal - soc)   # trim the overshoot, never turn it into a discharge
+                fraction = max(0.0, min(1.0, (soc_goal - soc) / delta_soc)) if delta_soc > 0.0 else 0.0
+                delta_soc *= fraction
+                charging_power *= fraction
+                battery_current *= fraction
 
             soc += delta_soc
             total_energy += charging_power * h
@@ -496,7 +503,7 @@ def _discharge_loop_ocv_resistance(soc0, velocity, dt, valid, consumption_urban,
 # self.agent.* attribute access (see the _discharge_loop_* comment above for the same reasoning).
 @numba.njit(cache=True)
 def _charging_loop_simple(soc_start, soc_target, station_power_max, target_c_rate, hull_soc, hull_c_rate,
-                           battery_capacity, vehicle_voltage, efficiency_charging, pack_voltage_nom,
+                           battery_capacity, pack_voltage_nom, efficiency_charging,
                            timestep, substeps, soc_threshold, max_time_needed):
     if soc_target <= soc_start or max_time_needed <= 0:
         return 0.0, 0.0, 0.0, 0.0
@@ -514,12 +521,15 @@ def _charging_loop_simple(soc_start, soc_target, station_power_max, target_c_rat
             c_rate_max = min(target_c_rate, np.interp(soc, hull_soc, hull_c_rate))
             electric_current_max_c_rate = -c_rate_max * battery_capacity
             charging_power_max_w = -station_power_max * 1000.0 * efficiency_charging
-            electric_current_max_charging_station = charging_power_max_w / vehicle_voltage
+            electric_current_max_charging_station = charging_power_max_w / pack_voltage_nom
             battery_current = max(electric_current_max_c_rate, electric_current_max_charging_station)
             charging_power = -battery_current * pack_voltage_nom
             delta_soc_sub = -battery_current * h / (battery_capacity * 3600.0)
             if (soc + delta_soc_sub) - soc_target > 1e-6:
-                delta_soc_sub = soc_target - soc
+                # trim the overshoot; scale power alike so energy stays consistent with delta SOC
+                fraction = max(0.0, min(1.0, (soc_target - soc) / delta_soc_sub)) if delta_soc_sub > 0.0 else 0.0
+                delta_soc_sub *= fraction
+                charging_power *= fraction
             soc += delta_soc_sub
             total_energy += charging_power * h
             if soc >= soc_target:
@@ -587,7 +597,10 @@ def _charging_loop_crate(soc_start, soc_target, station_power_max, target_c_rate
             charging_power = -pack_voltage * battery_current
             delta_soc_sub = -battery_current * h / (battery_capacity * 3600.0)
             if (soc + delta_soc_sub) - soc_target > 1e-6:
-                delta_soc_sub = soc_target - soc
+                # trim the overshoot; scale power alike so energy stays consistent with delta SOC
+                fraction = max(0.0, min(1.0, (soc_target - soc) / delta_soc_sub)) if delta_soc_sub > 0.0 else 0.0
+                delta_soc_sub *= fraction
+                charging_power *= fraction
             soc += delta_soc_sub
             total_energy += charging_power * h
             if soc >= soc_target:
@@ -656,7 +669,10 @@ def _charging_loop_ocv(soc_start, soc_target, station_power_max, vehicle_power_m
             charging_power = -charging_power
             delta_soc_sub = -battery_current * h / (battery_capacity * 3600.0)
             if (soc + delta_soc_sub) - soc_target > 1e-6:
-                delta_soc_sub = soc_target - soc
+                # trim the overshoot; scale power alike so energy stays consistent with delta SOC
+                fraction = max(0.0, min(1.0, (soc_target - soc) / delta_soc_sub)) if delta_soc_sub > 0.0 else 0.0
+                delta_soc_sub *= fraction
+                charging_power *= fraction
             soc += delta_soc_sub
             total_energy += charging_power * h
             if soc >= soc_target:
