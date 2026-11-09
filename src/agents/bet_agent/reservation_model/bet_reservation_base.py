@@ -18,7 +18,7 @@ from abc import ABC, abstractmethod
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from agents.bet_agent.planning_model.bet_planning_utils import BETPlanningUtils
-from utils.enums import StopType
+from utils.enums import ReservationPricing, StopType
 
 
 class BETReservationBase(ABC):
@@ -33,9 +33,18 @@ class BETReservationBase(ABC):
         # Negotiation generator suspended while batch-scheduling CPOs owe an answer; None otherwise.
         # The plan supervisor must not commit or fall back while this is set.
         self.pending_generator = None
-        # Whether the planner weighs reserving against queueing per stop (see
-        # BETReservationController); planners read it to decide what to price.
+        # Whether this controller weighs reserving against queueing per stop (see
+        # BETReservationController). Planners do not read it; they receive `pricing`.
         self.cost_aware_reservation = False
+
+    @property
+    def pricing(self) -> ReservationPricing:
+        """How a planner must price the wait at charging stops for a plan this controller will act
+        on. Passed to calc_charging_stops by every caller that plans on the controller's behalf;
+        callers that plan an ad-hoc continuation pass ReservationPricing.none themselves."""
+        if not self.enabled:
+            return ReservationPricing.none
+        return ReservationPricing.cost_aware if self.cost_aware_reservation else ReservationPricing.always
 
     # --- producing the plan ----------------------------------------------------------------------
     @abstractmethod
@@ -139,6 +148,7 @@ class NoReservationController(BETReservationBase):
             planning_start_soc=planning_start_soc,
             planning_time_horizon=planning_time_horizon,
             battery_energy=battery_energy,
+            reservation_pricing=ReservationPricing.none,
         )
 
     def queue_window_worth_pricing(self, available_s) -> bool:

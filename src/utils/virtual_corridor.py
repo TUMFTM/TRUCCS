@@ -478,7 +478,10 @@ def plan_pre_entry_state(agent, settings: CorridorSettings):
 
     planner = agent.bet_behavior.charging_planning_system
     hos0 = HOSState()
-    plan = planner.plan_over_rows(rows, hos0=hos0, base_time=0.0)
+    # Priced the way the truck's own first solve will be: the pre-entry corridor stands in for the
+    # tour the truck drove before the border under the same booking logic.
+    plan = planner.plan_over_rows(rows, hos0=hos0, base_time=0.0,
+                                  reservation_pricing=agent.bet_behavior.reservation_system.pricing)
     if not plan:
         return None
 
