@@ -260,7 +260,7 @@ def create_property_log_reporters():
         'c_w': lambda agent: agent.vehicle_class.c_w,
         'c_rr': lambda agent: agent.vehicle_class.c_rr,
         'booking_logic': lambda agent: agent.bet_behavior.booking_logic,
-        'bet_reservation_strategy': lambda agent: type(agent.bet_behavior.reservation_system).__name__ if agent.bet_behavior.reservation_system is not None else None,
+        'bet_reservation_strategy': lambda agent: type(agent.bet_behavior.reservation_system).__name__ if agent.bet_behavior.reservation_system.enabled else None,
         'reservation_policy': lambda agent: agent.bet_behavior.reservation_policy,
         'charging_contract': lambda agent: agent.bet_behavior.charging_contract,
         'charger_plugging_time': lambda agent: serialize_array(agent.charger_plugging_time),
