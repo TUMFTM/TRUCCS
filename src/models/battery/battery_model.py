@@ -180,7 +180,7 @@ class BatteryModelCRate(BatteryModelBase):
             # Limit by pack voltage
             if pack_voltage > self.agent.battery_class.pack_voltage_max:
                 pack_voltage = self.agent.battery_class.pack_voltage_max
-                electric_current_max_charging_station = (ocv - pack_voltage) / resistance_internal
+                electric_current_max_charging_station = min(0.0, (ocv - pack_voltage) / resistance_internal)  # never positive: a noisy OCV table just above pack_voltage_max must not turn charging into a discharge
 
             ## Limit battery current (both bounds are negative; the tighter constraint is the less-negative one)
             battery_current = max(electric_current_max_c_rate, electric_current_max_charging_station)
@@ -313,7 +313,7 @@ class BatteryModelOCV(BatteryModelBase):
             # Limit by pack voltage
             if pack_voltage > self.agent.battery_class.pack_voltage_max:
                 pack_voltage = self.agent.battery_class.pack_voltage_max
-                battery_current = (ocv - pack_voltage) / resistance_internal
+                battery_current = min(0.0, (ocv - pack_voltage) / resistance_internal)  # never positive: a noisy OCV table just above pack_voltage_max must not turn charging into a discharge
                 charging_power = pack_voltage * battery_current
             else:
                 charging_power = charging_power_max
@@ -591,7 +591,7 @@ def _charging_loop_crate(soc_start, soc_target, station_power_max, target_c_rate
             pack_voltage = ocv - electric_current_max_charging_station * resistance_internal
             if pack_voltage > pack_voltage_max:
                 pack_voltage = pack_voltage_max
-                electric_current_max_charging_station = (ocv - pack_voltage) / resistance_internal
+                electric_current_max_charging_station = min(0.0, (ocv - pack_voltage) / resistance_internal)  # never positive: a noisy OCV table just above pack_voltage_max must not turn charging into a discharge
             battery_current = max(electric_current_max_c_rate, electric_current_max_charging_station)
             pack_voltage = ocv - battery_current * resistance_internal
             charging_power = -pack_voltage * battery_current
@@ -662,7 +662,7 @@ def _charging_loop_ocv(soc_start, soc_target, station_power_max, vehicle_power_m
             pack_voltage = ocv - battery_current * resistance_internal
             if pack_voltage > pack_voltage_max:
                 pack_voltage = pack_voltage_max
-                battery_current = (ocv - pack_voltage) / resistance_internal
+                battery_current = min(0.0, (ocv - pack_voltage) / resistance_internal)  # never positive: a noisy OCV table just above pack_voltage_max must not turn charging into a discharge
                 charging_power = pack_voltage * battery_current
             else:
                 charging_power = charging_power_max
