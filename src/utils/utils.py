@@ -55,6 +55,14 @@ def _parse_value(v):
                 return v
     return v
 
+def _registered(registry, key, config_key):
+    """registry[key], or an error naming the config key and the registered values."""
+    if key not in registry:
+        names = [getattr(k, 'name', k) for k in registry]
+        raise NotImplementedError(f"No {config_key} registered for {getattr(key, 'name', key)!r}. Registered: {names}")
+    return registry[key]
+
+
 def _sample_range_or_fixed(v, rng):
     """Return v unchanged if it's a scalar, or a uniform random sample if it's a [min, max] range."""
     v = _parse_value(v)
