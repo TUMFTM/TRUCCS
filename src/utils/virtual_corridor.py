@@ -431,10 +431,7 @@ def plan_pre_entry_state(agent, settings: CorridorSettings):
     def discharge(soc_now, dt):
         if not is_electric:
             return 0.0
-        _, _, delta_soc = agent.battery_model.battery_discharging(
-            power_req_total=None, soc_start=soc_now, vehicle_velocity=velocity,
-            dt=dt, substeps=agent.battery_model_substeps)
-        return float(delta_soc)
+        return float(agent.vehicle_model.delta_soc_constant_speed(velocity, soc_now, dt))
 
     # Virtual chain up to the border.
     rows = []

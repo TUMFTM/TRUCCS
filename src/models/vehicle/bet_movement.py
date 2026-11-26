@@ -503,7 +503,8 @@ class BETMovementBasicModel(BaseMovement):
 
             traveled_distance_step = self.agent.velocity * dt
 
-            c_rate, power_available, delta_soc = self.agent.battery_model.battery_discharging(power_req_total=None, soc_start=self.agent.soc, vehicle_velocity=self.agent.velocity, dt=dt, substeps=self.agent.battery_model_substeps)
+            power_req = self.agent.vehicle_model.power_from_consumption(self.agent.velocity)
+            c_rate, power_available, delta_soc = self.agent.battery_model.battery_discharging(power_req=power_req, soc_start=self.agent.soc, dt=dt, substeps=self.agent.battery_model_substeps)
             self.agent.soc += delta_soc
 
             self.agent.traveled_distance += traveled_distance_step

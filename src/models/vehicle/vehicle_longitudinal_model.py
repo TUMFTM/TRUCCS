@@ -6,11 +6,16 @@ import os
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-class VehicleLongitudinalModel:
-    def __init__(self, agent):
-        self.agent = agent
-        pass
-    
+from models.vehicle.vehicle_model_base import VehicleModelBase
+
+
+class VehicleLongitudinalModel(VehicleModelBase):
+    def delta_soc_constant_speed(self, velocity, soc, dt):
+        _, delta_soc, _ = self.vehicle_model_dt(
+            velocity_is=velocity, soc=soc, velocity_target=velocity,
+            acceleration=0.0, elevation_grade=0.0, dt=dt)
+        return delta_soc
+
     @staticmethod
     def get_avg_acc_for_speed(acc_profile, velocity, sign):
         """Return avg_acc_pos or avg_acc_neg depending on sign for given velocity.
@@ -149,8 +154,7 @@ class VehicleLongitudinalModel:
         # print(f"Vehicle Model DT: v_avg={velocity_avg:.2f} m/s, total_force={total_force:.2f} N, power_traction={power_traction:.2f} W")
         power_total = power_traction + self.agent.vehicle_class.power_aux_consumers  # Total power in Watts
 
-        # c_rate, power_available, delta_soc = self.agent.battery_model.battery_discharging(power_total, dt)
-        c_rate, power_available, delta_soc = self.agent.battery_model.battery_discharging(power_req_total=power_total, soc_start=soc, vehicle_velocity=velocity_is, dt=dt, substeps=self.agent.battery_model_substeps)
+        c_rate, power_available, delta_soc = self.agent.battery_model.battery_discharging(power_req=power_total, soc_start=soc, dt=dt, substeps=self.agent.battery_model_substeps)
 
 
         # Recalculate velocity change based on available power (accounting for limits)

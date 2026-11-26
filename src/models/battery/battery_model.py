@@ -22,6 +22,19 @@ class BatteryModelBase(ABC):
         Returns (time_needed, charging_power_avg, energy_cum, delta_soc_charging_event)."""
         pass
 
+    @abstractmethod
+    def battery_discharging(self, power_req, soc_start, dt, substeps):
+        """Draw power_req [W] for dt seconds, starting at soc_start. The power demand comes from
+        the vehicle model (models/vehicle/vehicle_model_base.py); the battery model knows nothing
+        about the vehicle. Returns (c_rate, power, delta_soc), power being what was delivered."""
+        pass
+
+    @abstractmethod
+    def battery_discharging_loop(self, power_req, dt, valid, soc0, substeps):
+        """battery_discharging over arrays of power_req [W] and dt [s], one element per stretch,
+        skipping elements with valid False. Returns (cum_soc_start, soc_final)."""
+        pass
+
 
 class BatteryModelSimple(BatteryModelBase):
     def charging_time_from_power_curve(self, soc_start, soc_target, charging_power, charger_type, timestep, substeps, soc_threshold, max_time_needed):
@@ -87,26 +100,15 @@ class BatteryModelSimple(BatteryModelBase):
 
         return abs(avg_power), abs(avg_c_rate), soc - soc_start
 
-    def battery_discharging(self, power_req_total=None, soc_start=None, vehicle_velocity=None, dt=None, substeps=None):
-        """Compute SOC reduction from the required power demand for one timestep using an OCV-resistance model."""
+    def battery_discharging(self, power_req, soc_start, dt, substeps):
+        """Compute SOC reduction from the required power demand [W] for one timestep at the
+        nominal pack voltage. The power comes from the vehicle model (see VehicleModelBase)."""
 
         h = dt / substeps   # in seconds
         soc = soc_start
         total_energy = 0.0
         total_current = 0.0
         battery_capacity = self.agent.battery_class.battery_capacity
-
-        # Power pre-computed by vehicle_model_dt.
-        if power_req_total is not None:
-            power_req = power_req_total
-
-        # Empirical step function based on velocity threshold
-        else:
-            if vehicle_velocity > 50 / 3.6:
-                consumption_kWh_km = self.agent.consumption_parametrization[1]  # highway, kWh/km
-            else:
-                consumption_kWh_km = self.agent.consumption_parametrization[0]  # urban, kWh/km
-            power_req = consumption_kWh_km * 3600 * vehicle_velocity  # in W
 
         for _ in range(substeps):
             battery_current = power_req / self.agent.battery_class.pack_voltage_nom  # in A
@@ -121,14 +123,14 @@ class BatteryModelSimple(BatteryModelBase):
         return abs(avg_c_rate), abs(avg_power), soc - soc_start
 
 
-    def battery_discharging_loop(self, velocity, dt, valid, soc0, substeps):
-        """Array-valued counterpart of battery_discharging(power_req_total=None, ...) - see
-        _discharge_loop_simple. Returns (cum_soc_start, soc_final): SOC at the start of each
-        element in velocity/dt, and the SOC after the last processed element."""
+    def battery_discharging_loop(self, power_req, dt, valid, soc0, substeps):
+        """Array-valued counterpart of battery_discharging - see _discharge_loop_simple.
+        power_req [W] and dt [s] hold one element per stretch; elements with valid False are
+        skipped. Returns (cum_soc_start, soc_final): SOC at the start of each element, and the
+        SOC after the last processed element."""
         battery_capacity = self.agent.battery_class.battery_capacity
         return _discharge_loop_simple(
-            soc0, velocity, dt, valid,
-            self.agent.consumption_parametrization[0], self.agent.consumption_parametrization[1],
+            soc0, power_req, dt, valid,
             self.agent.battery_class.pack_voltage_nom, battery_capacity, substeps)
 
 
@@ -209,30 +211,21 @@ class BatteryModelCRate(BatteryModelBase):
         return abs(avg_power), abs(avg_c_rate), soc - soc_start
     
 
-    def battery_discharging(self, power_req_total=None, soc_start=None, vehicle_velocity=None, dt=None, substeps=None):
-        """Compute SOC reduction from the required power demand for one timestep using an OCV-resistance model."""
+    def battery_discharging(self, power_req, soc_start, dt, substeps):
+        """Compute SOC reduction from the required power demand [W] for one timestep using an
+        OCV-resistance model. The power comes from the vehicle model (see VehicleModelBase)."""
 
         h = dt / substeps   # in seconds
         soc = soc_start
         total_energy = 0.0
         total_current = 0.0
 
-        if power_req_total is not None:
-            power_req = power_req_total
-
-        else:
-            if vehicle_velocity > 50 / 3.6:
-                consumption_kWh_km = self.agent.consumption_parametrization[1]  # highway, kWh/km
-            else:
-                consumption_kWh_km = self.agent.consumption_parametrization[0]  # urban, kWh/km
-            power_req = consumption_kWh_km * 3600 * vehicle_velocity  # in W
-
         for _ in range(substeps):
             ocv = np.interp(soc, self.agent.battery_class.ocv_discharge[:, 0], self.agent.battery_class.ocv_discharge[:, 1])  # in V
             resistance_internal = np.interp(soc, self.agent.battery_class.resistance_internal[:, 0], self.agent.battery_class.resistance_internal[:, 2]) # in Ohm
             discriminant = ocv ** 2 - 4 * power_req * resistance_internal   # in V^2
             if discriminant < 0:
-                # Set power_req_total to the maximum possible power
+                # Cap the power at the maximum the pack can deliver
                 power_req = ocv ** 2 / (4 * resistance_internal)
                 discriminant = 0.0
                 # print(f"Warning: Requested power exceeds maximum possible power. Setting to max possible: {power_req:.2f} W, OCV: {ocv:.2f} V, Internal Resistance: {resistance_internal:.4f} Ohm")
@@ -254,13 +247,13 @@ class BatteryModelCRate(BatteryModelBase):
         return abs(avg_c_rate), abs(avg_power), soc - soc_start
 
 
-    def battery_discharging_loop(self, velocity, dt, valid, soc0, substeps):
-        """Array-valued counterpart of battery_discharging(power_req_total=None, ...) - see
-        _discharge_loop_ocv_resistance. Returns (cum_soc_start, soc_final): SOC at the start of
-        each element in velocity/dt, and the SOC after the last processed element."""
+    def battery_discharging_loop(self, power_req, dt, valid, soc0, substeps):
+        """Array-valued counterpart of battery_discharging - see _discharge_loop_ocv_resistance.
+        power_req [W] and dt [s] hold one element per stretch; elements with valid False are
+        skipped. Returns (cum_soc_start, soc_final): SOC at the start of each element, and the
+        SOC after the last processed element."""
         return _discharge_loop_ocv_resistance(
-            soc0, velocity, dt, valid,
-            self.agent.consumption_parametrization[0], self.agent.consumption_parametrization[1],
+            soc0, power_req, dt, valid,
             self.agent.battery_class.battery_capacity,
             np.ascontiguousarray(self.agent.battery_class.ocv_discharge[:, 0]),
             np.ascontiguousarray(self.agent.battery_class.ocv_discharge[:, 1]),
@@ -341,25 +334,25 @@ class BatteryModelOCV(BatteryModelBase):
         return abs(avg_power), abs(avg_c_rate), soc - soc_start
 
 
-    def battery_discharging(self, power_req_total=None, soc_start=None, vehicle_velocity=None, dt=None, substeps=None):
+    def battery_discharging(self, power_req, soc_start, dt, substeps):
         """Compute SOC reduction from the required power demand for one timestep using an OCV-resistance model.
 
-        Three approaches are available, selected at the movement-model level (ascending computational load):
+        power_req [W] comes from the vehicle model (see VehicleModelBase), in ascending
+        computational load:
 
-        Approach 1 – Empirical (BETMovementBasicModel):
-            Called with vehicle_velocity only. Two fixed consumption values (urban / highway)
-            selected by a 50 km/h threshold.  P = consumption_kWh_km * 3600 * v
-            Fastest; no vehicle physics parameters required beyond consumption_parametrization.
+        VehicleConsumptionModel (bet_vehicle_model 'basic'):
+            Two fixed consumption values (urban / highway) selected by a 50 km/h threshold.
+            P = consumption_kWh_km * 3600 * v
 
-        Approach 2 – Physics with elevation, no acceleration (BETMovementSimpleModel):
-            vehicle_model_dt is called with acceleration=0. It computes power_req_total from
-            F_rr + F_aero + F_gravity (road grade included) and passes it here.
+        VehicleLongitudinalModel without acceleration (vehicle_model_simple):
+            F_rr + F_aero + F_gravity (road grade included).
             Captures v³ aero drag and elevation changes; ignores inertial forces.
 
-        Approach 3 – Full physics (BETMovementAccelerationModel):
-            vehicle_model_dt is called with real acceleration. power_req_total includes
-            F_rr + F_aero + F_gravity + F_inertia and accounts for regenerative braking.
-            Most accurate; highest computational load.
+        VehicleLongitudinalModel with acceleration (vehicle_model_acc):
+            F_rr + F_aero + F_gravity + F_inertia, with regenerative braking.
+
+        Returns (c_rate, power, delta_soc). The power is capped at what the pack can deliver, so
+        it can be lower than power_req.
         """
 
         h = dt / substeps   # in seconds
@@ -367,25 +360,12 @@ class BatteryModelOCV(BatteryModelBase):
         total_energy = 0.0
         total_current = 0.0
 
-        # Approaches 2 & 3: power pre-computed by vehicle_model_dt (includes elevation;
-        # approach 3 additionally includes acceleration and regenerative braking).
-        if power_req_total is not None:
-            power_req = power_req_total
-
-        # Approach 1: empirical step function based on velocity threshold.
-        else:
-            if vehicle_velocity > 50 / 3.6:
-                consumption_kWh_km = self.agent.consumption_parametrization[1]  # highway, kWh/km
-            else:
-                consumption_kWh_km = self.agent.consumption_parametrization[0]  # urban, kWh/km
-            power_req = consumption_kWh_km * 3600 * vehicle_velocity  # in W
-
         for _ in range(substeps):
             ocv = np.interp(soc, self.agent.battery_class.ocv_discharge[:, 0], self.agent.battery_class.ocv_discharge[:, 1])  # in V
             resistance_internal = np.interp(soc, self.agent.battery_class.resistance_internal[:, 0], self.agent.battery_class.resistance_internal[:, 2]) # in Ohm
             discriminant = ocv ** 2 - 4 * power_req * resistance_internal   # in V^2
             if discriminant < 0:
-                # Set power_req_total to the maximum possible power
+                # Cap the power at the maximum the pack can deliver
                 power_req = ocv ** 2 / (4 * resistance_internal)
                 discriminant = 0.0
                 # print(f"Warning: Requested power exceeds maximum possible power. Setting to max possible: {power_req:.2f} W, OCV: {ocv:.2f} V, Internal Resistance: {resistance_internal:.4f} Ohm")
@@ -407,13 +387,13 @@ class BatteryModelOCV(BatteryModelBase):
         return abs(avg_c_rate), abs(avg_power), soc - soc_start
 
 
-    def battery_discharging_loop(self, velocity, dt, valid, soc0, substeps):
-        """Array-valued counterpart of battery_discharging(power_req_total=None, ...) - see
-        _discharge_loop_ocv_resistance. Returns (cum_soc_start, soc_final): SOC at the start of
-        each element in velocity/dt, and the SOC after the last processed element."""
+    def battery_discharging_loop(self, power_req, dt, valid, soc0, substeps):
+        """Array-valued counterpart of battery_discharging - see _discharge_loop_ocv_resistance.
+        power_req [W] and dt [s] hold one element per stretch; elements with valid False are
+        skipped. Returns (cum_soc_start, soc_final): SOC at the start of each element, and the
+        SOC after the last processed element."""
         return _discharge_loop_ocv_resistance(
-            soc0, velocity, dt, valid,
-            self.agent.consumption_parametrization[0], self.agent.consumption_parametrization[1],
+            soc0, power_req, dt, valid,
             self.agent.battery_class.battery_capacity,
             np.ascontiguousarray(self.agent.battery_class.ocv_discharge[:, 0]),
             np.ascontiguousarray(self.agent.battery_class.ocv_discharge[:, 1]),
@@ -426,14 +406,14 @@ class BatteryModelOCV(BatteryModelBase):
 ## numba functions to enable fast computation for the often called battery calculations
  
 # The two _discharge_loop_* functions below are numba-compiled, per-segment-looped counterparts of
-# battery_discharging(power_req_total=None, ...) (approach 1, the empirical velocity-threshold step
-# function) on the battery model classes further down. Each is a direct, structurally faithful
-# translation of the matching scalar method's approach-1 branch - same operations, same order,
-# including the inner substeps loop - just run once for a whole (velocity, dt) array from a single
-# call instead of once per element from a Python loop, and JIT-compiled so that loop itself is not
-# interpreted. They must be kept in sync with the scalar battery_discharging methods they mirror if
-# that formula ever changes; planning code that needs the SOC trajectory over many segments at once
-# (e.g. charging reachability planning) calls these instead of looping in Python.
+# battery_discharging on the battery model classes above. Each is a direct, structurally faithful
+# translation of the matching scalar method - same operations, same order, including the inner
+# substeps loop - just run once for a whole (power_req, dt) array from a single call instead of
+# once per element from a Python loop, and JIT-compiled so that loop itself is not interpreted.
+# They must be kept in sync with the scalar battery_discharging methods they mirror if that
+# formula ever changes; planning code that needs the SOC trajectory over many segments at once
+# (e.g. charging reachability planning) calls these instead of looping in Python. Like the scalar
+# methods they take the power demand from the vehicle model and know nothing about consumption.
 #
 # numba's nopython mode cannot efficiently call bound methods with self.agent.* attribute access,
 # so these are free functions operating on primitive arrays/scalars - the owning battery model
@@ -444,19 +424,14 @@ class BatteryModelOCV(BatteryModelBase):
 # the simulation is started - it only recompiles if this file's source changes.
 
 @numba.njit(cache=True)
-def _discharge_loop_simple(soc0, velocity, dt, valid, consumption_urban, consumption_highway, voltage, battery_capacity, substeps):
-    n = velocity.shape[0]
+def _discharge_loop_simple(soc0, power, dt, valid, voltage, battery_capacity, substeps):
+    n = power.shape[0]
     cum_soc_start = np.empty(n, dtype=np.float64)
     soc = soc0
     for i in range(n):
         cum_soc_start[i] = soc
         if valid[i]:
-            v = velocity[i]
-            if v > 50.0 / 3.6:
-                consumption_kWh_km = consumption_highway
-            else:
-                consumption_kWh_km = consumption_urban
-            power_req = consumption_kWh_km * 3600.0 * v
+            power_req = power[i]
             h = dt[i] / substeps
             for _ in range(substeps):
                 battery_current = power_req / voltage
@@ -466,19 +441,14 @@ def _discharge_loop_simple(soc0, velocity, dt, valid, consumption_urban, consump
 
 
 @numba.njit(cache=True)
-def _discharge_loop_ocv_resistance(soc0, velocity, dt, valid, consumption_urban, consumption_highway, battery_capacity, ocv_soc, ocv_v, res_soc, res_ohm, substeps):
-    n = velocity.shape[0]
+def _discharge_loop_ocv_resistance(soc0, power, dt, valid, battery_capacity, ocv_soc, ocv_v, res_soc, res_ohm, substeps):
+    n = power.shape[0]
     cum_soc_start = np.empty(n, dtype=np.float64)
     soc = soc0
     for i in range(n):
         cum_soc_start[i] = soc
         if valid[i]:
-            v = velocity[i]
-            if v > 50.0 / 3.6:
-                consumption_kWh_km = consumption_highway
-            else:
-                consumption_kWh_km = consumption_urban
-            power_req = consumption_kWh_km * 3600.0 * v
+            power_req = power[i]
             h = dt[i] / substeps
             for _ in range(substeps):
                 ocv = np.interp(soc, ocv_soc, ocv_v)
