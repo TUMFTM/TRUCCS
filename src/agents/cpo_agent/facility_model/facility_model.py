@@ -6,6 +6,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '.
 
 from utils.dataclasses import ChargingStation
 from utils.enums import ChargerType, CPAvailability, CPReservability
+from utils.registry import Pluggable, Registry
 
 
 @dataclass(slots=True)
@@ -32,10 +33,13 @@ class Facility:
                 for charger_type in (ChargerType.ccs, ChargerType.mcs, ChargerType.lpc)]
 
 
-class FacilityModel:
+class FacilityModel(Pluggable):
     """Base class for the model that decides what is built at a CPO site: how many charge points,
     of which type, power and reservability, and how many parking spots. Subclasses must implement
-    build. Selected in CPO.__init__ by the config key cpo_facility_model."""
+    build. Selected in CPO.__init__ by the config key cpo_facility_model: a subclass with a
+    `name` in a file of this folder is selectable under that name (see utils/registry.py)."""
+    registry = Registry('cpo_facility_model', 'agents/cpo_agent/facility_model')
+
     def __init__(self, agent):
         self.agent = agent
         self.model = agent.model

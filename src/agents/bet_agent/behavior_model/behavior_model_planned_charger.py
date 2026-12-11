@@ -6,6 +6,7 @@ from agents.bet_agent.behavior_model.behavior_model_base import BehaviorModelBas
 from utils.enums import BETActivityGoal, BETActivity
 
 class BehaviorModelPlannedCharger(BehaviorModelBase):
+    name = 'planned_charger'
 
     def _request_planned_cp(self, station_id) -> None:
         """Log into (or queue for) the charge point type the heuristic already selected during

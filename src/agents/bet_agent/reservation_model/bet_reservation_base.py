@@ -19,9 +19,15 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from agents.bet_agent.planning_model.bet_planning_utils import BETPlanningUtils
 from utils.enums import ReservationPricing, StopType
+from utils.registry import Pluggable, Registry
 
 
-class BETReservationBase(ABC):
+class BETReservationBase(Pluggable, ABC):
+    # Reservation controllers of the truck, selected with the config key bet_booking_logic. A
+    # subclass with a `name` in a file of this folder is selectable under that name (see
+    # utils/registry.py).
+    registry = Registry('bet_booking_logic', 'agents/bet_agent/reservation_model')
+
     # False only for NoReservationController. Test this where reservations change what a plan
     # means; call the methods below unconditionally where you merely need the controller to act.
     enabled: bool = True
@@ -136,6 +142,7 @@ class NoReservationController(BETReservationBase):
     slot to release (no stop of such a truck carries a cp_id other than -1, so the inherited cancel
     helpers return before reaching the station protocol).
     """
+    name = 'no_reservation'
     enabled = False
 
     def manage_reservation(self, planning_start_route_state, planning_start_soc, planning_time_horizon, battery_energy,

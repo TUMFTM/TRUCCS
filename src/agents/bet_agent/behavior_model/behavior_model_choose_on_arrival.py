@@ -7,6 +7,7 @@ from agents.bet_agent.behavior_model.behavior_model_base import BehaviorModelBas
 from utils.enums import BETActivityGoal, BETActivity, ChargerType
 
 class BehaviorModelChooseOnArrival(BehaviorModelBase):
+    name = 'choose_on_arrival'
 
     def _estimate_waiting_time(self, cpo_agent, cp_type, waiting_times):
         """Estimate the waiting time for cp_type when it isn't immediately available, returning

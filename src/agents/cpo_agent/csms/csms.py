@@ -3,9 +3,15 @@ import sys
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 
+from utils.registry import Pluggable, Registry
 
-class CSMS:
-    """Base class for real-time charging power disposition strategies. Subclasses must implement allocate."""
+
+class CSMS(Pluggable):
+    """Base class for real-time charging power disposition strategies. Subclasses must implement
+    allocate. Selected with the config key cpo_energy_management: a subclass with a `name` in a
+    file of this folder is selectable under that name (see utils/registry.py)."""
+    registry = Registry('cpo_energy_management', 'agents/cpo_agent/csms')
+
     def __init__(self, agent):
         self.agent = agent
         self.model = agent.model

@@ -31,6 +31,7 @@ class ReservationControllerBasicPower(ReservationControllerBasicTime):
       scaling guarantees down proportionally.
     """
 
+    name = 'reservation_basic_power'
     guarantees_power = True
 
     def offer_power(self, cp_id, start_time_idx, duration_discretized, duration_s,

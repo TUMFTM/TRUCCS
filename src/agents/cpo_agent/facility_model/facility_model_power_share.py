@@ -16,6 +16,7 @@ class FacilityModelPowerShare(FacilityModel):
     from site_power_max and share_*_cp / *_power_max / power_factor_* / share_charger_oversupply_*.
     The steps are separate methods so a variant can subclass and replace a single one.
     """
+    name = 'power_share'
 
     def build(self, station_status, station_charge_points, n_parking_spots) -> Facility:
         n_ccs, n_mcs, n_lpc = (int(n) for n in self.size_chargers(station_status, station_charge_points))

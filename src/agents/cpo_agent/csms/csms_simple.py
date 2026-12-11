@@ -27,6 +27,8 @@ class CSMSSimple(CSMS):
     With no reservations in play the floors are all zero and this reduces exactly to the plain
     weighted water-fill it replaces.
     """
+    name = 'csms_simple'
+
 
     def allocate(self) -> None:
         agent = self.agent

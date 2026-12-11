@@ -2,9 +2,14 @@ from abc import ABC, abstractmethod
 import numba
 import numpy as np
 from utils.enums import ChargerType
+from utils.registry import Pluggable, Registry
 
 
-class BatteryModelBase(ABC):
+class BatteryModelBase(Pluggable, ABC):
+    # Battery models, selected with the config key battery_model. A subclass with a `name`
+    # in a file of this folder is selectable under that name (see utils/registry.py).
+    registry = Registry('battery_model', 'models/battery')
+
     def __init__(self, agent):
         self.agent = agent  # the agent whose state we will update
 
@@ -37,6 +42,8 @@ class BatteryModelBase(ABC):
 
 
 class BatteryModelSimple(BatteryModelBase):
+    name = 'battery_model_simple'
+
     def charging_time_from_power_curve(self, soc_start, soc_target, charging_power, charger_type, timestep, substeps, soc_threshold, max_time_needed):
         vehicle_class = self.agent.vehicle_class
         battery_capacity = self.agent.battery_class.battery_capacity
@@ -136,6 +143,8 @@ class BatteryModelSimple(BatteryModelBase):
 
 
 class BatteryModelCRate(BatteryModelBase):
+    name = 'battery_model_c_rate'
+
     def charging_time_from_power_curve(self, soc_start, soc_target, charging_power, charger_type, timestep, substeps, soc_threshold, max_time_needed):
         vehicle_class = self.agent.vehicle_class
         battery_class = self.agent.battery_class
@@ -264,6 +273,8 @@ class BatteryModelCRate(BatteryModelBase):
 
 
 class BatteryModelOCV(BatteryModelBase):
+    name = 'battery_model_ocv'
+
     def charging_time_from_power_curve(self, soc_start, soc_target, charging_power, charger_type, timestep, substeps, soc_threshold, max_time_needed):
         vehicle_class = self.agent.vehicle_class
         battery_class = self.agent.battery_class

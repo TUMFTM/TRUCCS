@@ -21,8 +21,8 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from utils.enums import (CPOBookingLogic, CPOEnergyManagement, CPOIntelligence, CPOReservationAssignmentPolicy,
-                         CPOReservationMisusePolicy, CPReservationPriceLogic, PARKINGBookingLogic, ReservationOfferMode)
+from utils.enums import (CPOIntelligence, CPOReservationAssignmentPolicy, CPOReservationMisusePolicy,
+                         CPReservationPriceLogic, ReservationOfferMode)
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,10 +34,10 @@ class CPOConfig:
 
     ## Pluggable modules
     behavior_intelligence: CPOIntelligence
-    energy_management: CPOEnergyManagement          # selects the CSMS (CSMS_MODELS)
-    booking_logic: CPOBookingLogic                  # selects the reservation controller (RESERVATION_CONTROLLERS)
-    parking_lot_booking_logic: PARKINGBookingLogic  # selects the parking reservation controller
-    facility_model: str                             # selects the facility model (FACILITY_MODELS)
+    energy_management: str                          # name of the CSMS (agents/cpo_agent/csms)
+    booking_logic: str                              # 'no_reservation' or the name of the reservation controller (agents/cpo_agent/scheduling_model)
+    parking_lot_booking_logic: str                  # 'no_reservation' or the name of the parking reservation controller (agents/parking_agent/scheduling_model)
+    facility_model: str                             # name of the facility model (agents/cpo_agent/facility_model)
 
     ## Reservation
     reservation_assignment_policy: CPOReservationAssignmentPolicy
@@ -83,9 +83,9 @@ class CPOConfig:
             cis_expansion_factor=config['CIS_expansion_factor'],
 
             behavior_intelligence=CPOIntelligence[config['cpo_behavior_intelligence']],
-            energy_management=CPOEnergyManagement[config['cpo_energy_management']],
-            booking_logic=CPOBookingLogic[config['cpo_booking_logic']],
-            parking_lot_booking_logic=PARKINGBookingLogic[config['parking_lot_booking_logic']],
+            energy_management=config['cpo_energy_management'],
+            booking_logic=config['cpo_booking_logic'],
+            parking_lot_booking_logic=config['parking_lot_booking_logic'],
             facility_model=config.get('cpo_facility_model', 'power_share'),
 
             reservation_assignment_policy=CPOReservationAssignmentPolicy[config['reservation_assignment_policy']],
