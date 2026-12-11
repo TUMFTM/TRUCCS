@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from utils.enums import (CPOIntelligence, CPOReservationAssignmentPolicy, CPOReservationMisusePolicy,
+from utils.enums import (CPOReservationAssignmentPolicy, CPOReservationMisusePolicy,
                          CPReservationPriceLogic, ReservationOfferMode)
 
 
@@ -33,7 +33,6 @@ class CPOConfig:
     cis_expansion_factor: float                     # scales the site and charging power of every site
 
     ## Pluggable modules
-    behavior_intelligence: CPOIntelligence
     energy_management: str                          # name of the CSMS (agents/cpo_agent/csms)
     booking_logic: str                              # 'no_reservation' or the name of the reservation controller (agents/cpo_agent/scheduling_model)
     parking_lot_booking_logic: str                  # 'no_reservation' or the name of the parking reservation controller (agents/parking_agent/scheduling_model)
@@ -82,7 +81,6 @@ class CPOConfig:
             start_time=pd.to_datetime(config['start_time_simulation'], format="%Y-%m-%d %H:%M:%S").tz_localize(config['timezone_simulation']).timestamp(),
             cis_expansion_factor=config['CIS_expansion_factor'],
 
-            behavior_intelligence=CPOIntelligence[config['cpo_behavior_intelligence']],
             energy_management=config['cpo_energy_management'],
             booking_logic=config['cpo_booking_logic'],
             parking_lot_booking_logic=config['parking_lot_booking_logic'],
