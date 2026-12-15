@@ -31,8 +31,8 @@ outputs/
 data/initialization/
 data/population/
 data/population_characteristics/
-data/powertrain_properties/
 data/road_network/
+data/environment/
 
 
 ## Ignore Archieves

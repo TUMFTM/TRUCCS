@@ -37,8 +37,6 @@ class BET(Agent):
         super().__init__(model)
         self.space = space
         # Fleet-wide settings, parsed once in main.py (BETConfig.from_dict) and shared by every BET.
-        # The raw dict is kept for the few readers outside this class that still index it directly
-        # (utils.virtual_corridor, the reservation controller).
         self.config = config
         cfg = bet_config
         self.cfg = cfg

@@ -65,52 +65,6 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
     if writer_state is None:
         writer_state = {'writer': None}
     
-    
-    # ## Powertrain properties -> Not needed at the moment
-    # # Scale the efficiency map according to the maximum torque given for the truck electric machine
-    # em_scaling_factor = truck_params['torque_max'] / powertrain_efficiency_map['rear_motor_torque'].max()
-    # sorted_df_powertrain_efficiency_map = powertrain_efficiency_map.sort_values(by='engine_rpm')
-    
-    # em_trq_scaled = sorted_df_powertrain_efficiency_map['rear_motor_torque'] * em_scaling_factor
-    # powertrain_efficiency = np.array(list(zip(sorted_df_powertrain_efficiency_map['engine_rpm'], em_trq_scaled, sorted_df_powertrain_efficiency_map['Eff_T2W'])))
-
-    # # Get the maximum torque over rpm from the efficiency map
-    # percent_step = 0.075
-    # bin_centers = np.array([245, 495, 737, 980, 1225, 1470, 1965, 2455, 3200, 3910, 4900, 5870, 6870, 7900, 9400, 10650, 12150, 13600])
-    # results = []
-    # for center in bin_centers:
-    #     lower = center * (1.0 - percent_step)
-    #     upper = center * (1.0 + percent_step)
-    #     subset = sorted_df_powertrain_efficiency_map[(sorted_df_powertrain_efficiency_map['engine_rpm'] >= lower) & (sorted_df_powertrain_efficiency_map['engine_rpm'] < upper)]
-    #     if not subset.empty:
-    #         max_row = subset.loc[subset['rear_motor_torque'].idxmax()]
-    #         results.append((max_row['engine_rpm'], max_row['rear_motor_torque']))
-    # max_torque_array = np.array(results)
-
-
-    # ## Battery properties:
-    # # Import Battery properties
-    # battery_resistance_internal_data = pd.read_csv(battery_params['R_int'], header=0)
-    # battery_ocv_charge_data = pd.read_csv(battery_params['OCV_charge'], header=0)
-    # battery_ocv_discharge_data = pd.read_csv(battery_params['OCV_discharge'], header=0)
-    # battery_charging_data = pd.read_csv(battery_params['CCCV'], header=0)
-
-    # # battery_r_int_curve = np.array(list(zip(battery_resistance_internal_data['SOC'], battery_resistance_internal_data[params['temp_R_int']])))
-    # # battery_ocv_charge_curve = np.array(list(zip(battery_ocv_charge_data['SOC'], battery_ocv_charge_data['OCV'])))
-    # # battery_ocv_discharge_curve = np.array(list(zip(battery_ocv_discharge_data['SOC'], battery_ocv_discharge_data['OCV'])))
-    # C_rate_max_ccs = truck_params['charging_power_max'][ChargerType.ccs.value] / truck_params['battery_capacity']
-    # C_rate_max_mcs = truck_params['charging_power_max'][ChargerType.mcs.value] / truck_params['battery_capacity']
-    # # C_rate_max_lpc = truck_params['charging_power_max'][2] / truck_params['battery_capacity']
-
-    # cell_n_total = math.ceil(truck_params['battery_capacity'] / (battery_params["cell_Q_nom"] * battery_params["cell_U_nom"]))
-    # cell_n_serial = math.floor(truck_params["vehicle_voltage"] * 1.25 / battery_params["cell_U_max"])
-    # cell_n_parallel = math.ceil(cell_n_total / cell_n_serial)
-    # Q_battery = cell_n_parallel * battery_params["cell_Q_nom"]
-    # U_battery_nominal = cell_n_serial * battery_params["cell_U_nom"]
-    # U_battery_min = cell_n_serial * battery_params["cell_U_min"]
-    # U_battery_max = cell_n_serial * battery_params["cell_U_max"]
-    
-
     # # Charging curves scaled to max charging power
     # battery_charging_curve = np.array(list(zip(battery_charging_data['SOC'], battery_charging_data[params['charging_curve_ccs']] * C_rate_max_ccs, battery_charging_data[params['charging_curve_mcs']] * C_rate_max_mcs)))
 
@@ -142,12 +96,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
     enable_elevation_data = params.get('enable_elevation_data', False)
     calculate_detour = params.get('calculate_detour', True)
     calculate_detour_parking_lots = params.get('calculate_detour_parking_lots', False)
-    # Simplified for find_longest_inarea_stretch only: the state-border geometry this comes from
-    # has ~159k vertices, and area_boundary.intersection()/area_poly.contains() would otherwise
-    # run against that full resolution for every single route - real cost across the whole
-    # population when max_intermediate_area_excursion_km only needs km-scale precision anyway.
-    # A 500m tolerance cuts that to ~1.4k vertices with no meaningful effect on which routes get
-    # flagged. Kept local to this function; nothing else uses simulation_area_poly here.
+
     simulation_area_poly = gdf_sim_geoseries.iloc[0].simplify(500)
     area_boundary = simulation_area_poly.boundary
     max_intermediate_excursion_m = params.get('max_intermediate_area_excursion_km', 200) * 1000
@@ -228,13 +177,6 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
             parking_reachability_back = None
             parking_lots_np = None
 
-        # Worker pool for process_single_route, created once for the whole run (reused across
-        # every chunk below) with an initializer instead of per-task args: station_reachability_
-        # forth/back (and everything else here) are identical for every route in this run, so
-        # shipping them into each worker once via initargs - rather than pickling them into
-        # process_args on every single task - cuts what used to be O(total_tours) copies of these
-        # (potentially large) structures down to O(n_workers). See process_single_route/
-        # _init_route_worker.
         route_executor = ProcessPoolExecutor(
             max_workers=n_workers,
             initializer=_init_route_worker,
@@ -383,20 +325,7 @@ def create_bet_df(transformer, transformer_reverse, params, df_charging_infrastr
             chunk_extra_before = [0.0] * len(routes_list_chunk_valid)
             chunk_extra_after = [0.0] * len(routes_list_chunk_valid)
 
-        # Re-check min_route_distance/min_route_distance_total against each tour's *final*
-        # length/before/after: the selected alternative's length, plus the original
-        # distance_before_entry/distance_after_exit with any newly-excluded stretch folded in
-        # (see process_single_route). Rows that no longer clear the thresholds are dropped here
-        # instead of written out, and reported back via n_rejected so the caller can resample
-        # replacements (see the __main__ retry loop).
-        #
-        # min_route_distance is measured against the distance actually *driven* in the area, so
-        # no-road segments (ferries) do not count towards it: the truck spends no energy and passes
-        # no station while it is a passenger, so a tour that only clears the threshold by way of a
-        # sea crossing contributes nothing to charging demand. That also drops pure crossings (the
-        # Sassnitz-Swinoujscie ferry produced two in a 1000-agent population), whose road distance
-        # is 0 - they can never satisfy soc_exit either, leaving the planner returning an empty
-        # plan on every retry for the whole tour.
+        
         dist_before_chunk = df_chunk_valid['dist_before_entry'].tolist()
         dist_after_chunk = df_chunk_valid['dist_after_exit'].tolist()
         min_route_distance_m = params['min_route_distance'] * 1000
@@ -1150,9 +1079,6 @@ def get_input_files(params, transformer):
     # Import average velocity distribution for the BET
     df_vel = pd.read_csv(params['data_bet_velocity_avg_distribution'], header=0)
     
-    # Import powertrain efficiency map
-    powertrain_efficiency_map = pd.read_csv(params['powertrain_efficiency_map'], header=0)
-    
     ## Charging Infrastructure Data
     # Import general charging infrastructure data
     # df_charging_infrastructure = pd.read_csv(params['data_charging_infrastructure'])
@@ -1203,7 +1129,7 @@ def get_input_files(params, transformer):
             "avg_speed": row["avg_speed_kmh"] / 3.6     # in m/s
         })
 
-    return df_charging_infrastructure, gdf_sim_geoseries, powertrain_efficiency_map, bet_population_initialization, df_payload_distribution, df_acceleration_distribution, avg_velocity_bins, start_time_dist_df, gdf_nuts_filtered, df_parkings
+    return df_charging_infrastructure, gdf_sim_geoseries, bet_population_initialization, df_payload_distribution, df_acceleration_distribution, avg_velocity_bins, start_time_dist_df, gdf_nuts_filtered, df_parkings
 
 
 if __name__ == "__main__":
@@ -1223,7 +1149,7 @@ if __name__ == "__main__":
 
     # Get the input files and convert them to metric european crs EPSG:3035
     print(tick("Loading input files..."))
-    df_charging_infrastructure, gdf_sim_geoseries, powertrain_efficiency_map, bet_population_initialization, df_payload_distribution, df_acceleration_distribution, avg_velocity_bins, start_time_dist_df, gdf_nuts_filtered, df_parkings = get_input_files(params, transformer)
+    df_charging_infrastructure, gdf_sim_geoseries, bet_population_initialization, df_payload_distribution, df_acceleration_distribution, avg_velocity_bins, start_time_dist_df, gdf_nuts_filtered, df_parkings = get_input_files(params, transformer)
 
     print(tick("Creating BETs with timetable and payload depending of demanded number of BET..."))
     od_pool, n_bet = build_od_pool(bet_population_initialization, avg_velocity_bins, params)
