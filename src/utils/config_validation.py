@@ -1,6 +1,5 @@
 """Strict checks on configuration values that would otherwise fail late, or silently.
-
-Kept free of any model import so it can be exercised without building a simulation.
+Kept free of any model import.
 """
 
 

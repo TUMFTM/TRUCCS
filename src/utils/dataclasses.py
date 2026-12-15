@@ -233,12 +233,7 @@ class StopCandidate:
     detour_distance: float          # route exit -> station leg [m]
     delta_soc_detour: float         # delta_soc for that leg (negative, as the detour consumes energy)
     station_type: StationType
-    # The leg back out to the mainline. Genuinely asymmetric to the leg in - the exit and re-entry
-    # ramps of a service area are different roads, and a station on the far carriageway of a
-    # divided highway is reached and left by different loops (preprocessing measures each leg
-    # separately; see build_station_map). Everything happening *after* the stop must use these,
-    # everything before it the fields above. Defaulted so callers that genuinely have no return
-    # leg (exit/depot nodes) can leave them out.
+    # The leg back out to the mainline. Genuinely asymmetric to the leg in - the exit and re-entry ramps of a service area are different roads, and a station on the far carriageway of a divided highway is reached and left by different loops.
     detour_time_back: float = 0.0
     detour_distance_back: float = 0.0
     delta_soc_detour_back: float = 0.0
@@ -332,11 +327,6 @@ class StopCandidate:
                 self.reservation_price_est = None
         return self
 
-    # @property
-    # def estimated_parking_wait(self) -> StopCandidate:
-    #     self.parking_waiting_time_est = self.n_queue_parking * self.avg_service_time
-    #     return self
-
 
 @dataclass(slots=True)
 class StopAction:
@@ -359,14 +349,6 @@ class StopAction:
                                            # participates in the cost-aware reserve-vs-wait decision (e.g. farthest_reachable) should fall
                                            # back to always attempting a reservation, not silently opting every stop out of one.
 
-    # def update_new_stop(self, start_time, distance_to_route_exit, time_to_route_exit, soc_at_route_exit) -> None:
-    #     """Whether this stop action should trigger an update of the planned stop in the BET agent."""
-    #     self.stop_start_time = start_time
-    #     self.stop.distance_to_route_exit = distance_to_route_exit
-    #     self.stop.time_to_route_exit = time_to_route_exit
-    #     self.stop.soc_at_route_exit = soc_at_route_exit
-    #     stopcandidate = self.stop.finalize()
-    #     return
 
 
 @dataclass(slots=True)
