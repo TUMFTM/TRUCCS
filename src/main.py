@@ -57,13 +57,7 @@ class Charging_Market(Model): #ModelDF):
         cpo_list = pd.read_parquet(config['cpo_list'])
         bet_list = pd.read_parquet(config['bet_list'])
 
-        # Assign each tour a vehicle profile from the run's vehicle_profile_shares config
-        # (e.g. {man_etgx: 0.6, daimler_eactros: 0.4}), rather than reading one baked in by
-        # preprocessing - preprocessing no longer assigns vehicle profiles or writes a
-        # 'vehicle_profile' column to bet_list.parquet. Assignment is fixed per agent_id
-        # (seeded, so it's reproducible) and stored on self so that multi-day reloads of
-        # bet_list.parquet (see step()) reapply the same mapping instead of re-rolling it -
-        # a given agent always drives the same truck on every day it appears.
+        # Assign each tour a vehicle profile from the run's vehicle_profile_shares config. Assignment is fixed per agent_id (seeded, so it's reproducible).
         self.vehicle_profile_shares = config['vehicle_profile_shares']
         profile_names = list(self.vehicle_profile_shares.keys())
         profile_weights = np.array(list(self.vehicle_profile_shares.values()), dtype=float)
@@ -186,10 +180,7 @@ class Charging_Market(Model): #ModelDF):
         def _create_battery_profiles(battery_type, vehicle_voltage, battery_energy_netto, n_battery_packs):
             """Load battery cell YAML and build a scaled BatteryCellClass for the given pack configuration."""
             if battery_type == "none":
-                # ICE trucks carry no real battery pack, battery_capacity and pack_voltage_nom must
-                # still be real floats: both are passed into the numba-compiled discharge loop, which
-                # needs concrete float64s to type-check even though ICE's zero consumption always
-                # yields delta_soc == 0.
+                # ICE trucks carry no real battery pack, battery_capacity and pack_voltage_nom must still be real floats: both are passed into the numba-compiled discharge loop, which needs concrete float64s to type-check even though ICE's zero consumption always yields delta_soc == 0.
                 return BatteryCellClass(battery_mass=0.0, n_battery_packs=0, battery_capacity=1.0,
                                         pack_voltage_nom=1.0)
             profile_path = os.path.join(config["battery_profiles_path"], battery_type + ".yaml")
@@ -296,8 +287,6 @@ class Charging_Market(Model): #ModelDF):
         self.config = config
         # Fleet-wide BET settings, parsed and unit-converted once; shared by every BET agent
         self.bet_config = BETConfig.from_dict(config)
-        # Virtual charging corridor beyond the simulation-area boundary:
-        # None when both sides are off. The shared stand-in station behind its rows needs the CPO prices and is created once the CPO agents exist
         self.virtual_corridor = CorridorSettings.from_config(config)
         self.virtual_station = None
         self.data_storing_frequency = self.config['data_storing_frequency']
@@ -305,17 +294,12 @@ class Charging_Market(Model): #ModelDF):
         self.storing_frequency_model = self.config.get('storing_frequency_model', 1000)
         self.max_steps = int(config["simulate_number_of_days"] * 24 * 3600 / config["dt"])
         self.simulate_number_of_days = config['simulate_number_of_days']
-        # 1-based index of the simulated day whose BET cohort gets logged (and from whose start
-        # CPO/parking logging runs through to the end of the simulation). Clamped to 1 for
-        # single-day runs, where every agent is naturally "day 1".
+        # 1-based index of the simulated day whose BET cohort gets logged (and from whose start CPO/parking logging runs through to the end of the simulation). Clamped to 1 for single-day runs, where every agent is naturally "day 1".
         self.log_day_index = config.get('log_day_index', 2) if self.simulate_number_of_days and self.simulate_number_of_days > 1 else 1
         self.log_day_start = (self.log_day_index - 1) * 24 * 3600
-        # Tracks which BET agent unique_ids were created for each simulated day (1-based),
-        # so logging/filtering/early-stop can be based on an agent's own cohort rather than
-        # the current simulation time (day-2 stragglers still count as day-2 into day 3, etc).
+        # Tracks which BET agent unique_ids were created for each simulated day (1-based), so logging/filtering/early-stop can be based on an agent's own cohort.
         self.bet_cohort_ids = {}
-        # Next additional day (as an offset in days from day 1) whose BET cohort still needs
-        # to be initialized; day 1 is created synchronously below.
+        # Next additional day (as an offset in days from day 1) whose BET cohort still needs to be initialized; day 1 is created synchronously below.
         self.next_bet_day_to_init = 1
         # self.rounded_n_bet = round(self.n_bet / self.config['data_storing_frequency']) * self.config['data_storing_frequency']
         self.real_world_delay = config.get('real_world_delay', False)
@@ -338,16 +322,13 @@ class Charging_Market(Model): #ModelDF):
         self.space = ContinuousSpace(x_max=x_max_world, y_max=y_max_world, torus=True, x_min=x_min_world, y_min=y_min_world)
 
         ## Initialize state logging
-        # Per-type flags and day_activity flags are only effective if enable_agent_logging is also True; each type is
-        # additionally gated by its own flag (enable_bet_logging, enable_cpo_logging, enable_parking_logging, enable_day_activity_logging).
+        # Per-type flags and day_activity flags are only effective if enable_agent_logging is also True; each type is additionally gated by its own flag (enable_bet_logging, enable_cpo_logging, enable_parking_logging, enable_day_activity_logging).
         self.enable_agent_logging = config.get('enable_agent_logging', True)
         self.enable_bet_logging = self.enable_agent_logging and config.get('enable_bet_logging', True)
         self.enable_cpo_logging = self.enable_agent_logging and config.get('enable_cpo_logging', True)
         self.enable_parking_logging = self.enable_agent_logging and config.get('enable_parking_logging', True)
         self.enable_day_activity_logging = self.enable_agent_logging and config.get('enable_day_activity_logging', True)
         self.cpo_property_reporter, self.bet_property_reporter, self.parking_property_reporter = logger.create_property_log_reporters()
-        # self.cpo_property_reporter = logger.create_cpo_property_log_reporters()
-        # self.bet_property_reporter = logger.create_bet_property_log_reporters()
         self.bet_state_reporter, self.cpo_state_reporter, self.parking_state_reporter = logger.create_state_log_reporters(
             bet_columns=config.get('bet_state_log_columns')
         )
@@ -359,8 +340,6 @@ class Charging_Market(Model): #ModelDF):
             self.property_type_reporter[CPO] = self.cpo_property_reporter
         if self.enable_parking_logging:
             self.property_type_reporter[PARKING] = self.parking_property_reporter
-        # self.property_type_reporter_cpo = {CPO: self.cpo_property_reporter}
-        # self.property_type_reporter_bet = {BET: self.bet_property_reporter}
         self.state_type_reporter = {}
         if self.enable_bet_logging:
             self.state_type_reporter[BET] = self.bet_state_reporter
@@ -370,26 +349,17 @@ class Charging_Market(Model): #ModelDF):
             self.state_type_reporter[PARKING] = self.parking_state_reporter
 
         self.property_datacollector = mesa.DataCollector(agenttype_reporters = self.property_type_reporter)
-        # Split into two DataCollectors so each agent type can be flushed independently,
-        # keeping peak memory to one type's data at a time instead of both simultaneously.
-        # BET rows are restricted to the log-day cohort at collection time (not just at flush),
-        # since day-1/day-3 stragglers overlapping the log day would otherwise be collected into
-        # memory every step only to be discarded again on flush.
         self.state_datacollector = logger.CohortFilteredDataCollector(
             agenttype_reporters = self.state_type_reporter,
             filtered_agent_type = BET,
             cohort_ids_fn = lambda: self.bet_cohort_ids.get(self.log_day_index, ()),
         )
 
-        # filtered_bet_state_reporter = {key: (lambda attr: (lambda a: getattr(a, attr) if getattr(a, "tracked", False) else None))(value) for key, value in self.bet_state_reporter.items()}
-        # self.state_datacollector_bet = mesa.DataCollector(agent_reporters = filtered_bet_state_reporter)
 
         self.model_reporter, self.day_activity_reporter = logger.create_model_log_reporters(self)
         self.model_datacollector = mesa.DataCollector(model_reporters = self.model_reporter)
 
-        # Separate log-day-only model log: counts every currently live BET agent (day-1
-        # stragglers included), not just the log day's own cohort, but only while the log
-        # day's own 24h window is running.
+        # Separate log-day-only model log: counts every currently live BET agent (day-1 stragglers included), not just the log day's own cohort, but only while the log day's own 24h window is running.
         self.log_day_end = self.log_day_start + 24 * 3600
         self.day_activity_datacollector = mesa.DataCollector(model_reporters = self.day_activity_reporter)
         self._day_activity_flushed = not self.enable_day_activity_logging
@@ -431,8 +401,7 @@ class Charging_Market(Model): #ModelDF):
         self.n_stuck_time_driving_distance_traveled_avg = 0.0
         self.n_stuck_daily_time_driving_distance_traveled_avg = 0.0
 
-        # HOS audit: stops whose credited break was longer than the time actually rested (see
-        # BehaviorModelBase._credited_break_type). Kept for the whole run, not reset per day.
+        # HOS audit: stops whose credited break was longer than the time actually rested (see BehaviorModelBase._credited_break_type). Kept for the whole run, and not reset per day.
         self.n_break_credit_checks = 0
         self.n_break_credit_short = 0
 
@@ -458,8 +427,7 @@ class Charging_Market(Model): #ModelDF):
                               self.n_parking_lots,
                               config = self.config,
                               parking_config = self.parking_config,
-                              # Parsing/np.array-wrapping deferred to PARKING.__init__ (one row at a time),
-                              # same reasoning as BET's route_segments/origin_location above.
+                              # Parsing/np.array-wrapping deferred to PARKING.__init__ (one row at a time), same reasoning as BET's route_segments/origin_location above.
                               position = parking_list['location'].tolist(),
                               n_parking_spots = parking_list['n_parking_spots'].tolist(),
                               time_of_day = time_of_day,
@@ -497,8 +465,7 @@ class Charging_Market(Model): #ModelDF):
                         self.space,
                         config = self.config,
                         cpo_config = self.cpo_config,
-                        # Parsing/np.array-wrapping deferred to CPO.__init__ (one row at a time),
-                        # same reasoning as BET's route_segments/origin_location above.
+                        # Parsing/np.array-wrapping deferred to CPO.__init__ (one row at a time), same reasoning as BET's route_segments/origin_location above.
                         position = cpo_list['location'].tolist(),
                         site_power_max = cpo_list['site_power_max'].tolist(),
                         charging_power_max = cpo_list['charging_power_max'].tolist(),
@@ -521,10 +488,6 @@ class Charging_Market(Model): #ModelDF):
         self.cpo_by_id = {agent.unique_id: agent for agent in self.agents if isinstance(agent, CPO)}
         if self.virtual_corridor is not None:
             self.virtual_station = VirtualStation.from_config(config, list(self.cpo_by_id.values()), model=self)
-            # print(f"Virtual charging corridor enabled (after_exit={self.virtual_corridor.after_exit}, "
-            #       f"before_entry={self.virtual_corridor.before_entry}, spacing {self.virtual_corridor.spacing_m / 1000:.0f} km, "
-            #       f"window {self.virtual_corridor.max_driving_time_s / 3600:.2f} h, "
-            #       f"price CCS/MCS/LPC {['%.3f' % p for p in self.virtual_station.charging_price]} EUR/kWh).")
 
         if self.enable_cpo_logging:
             # self.property_datacollector_cpo = mesa.DataCollector(agent_reporters = self.cpo_property_reporter)
@@ -564,8 +527,7 @@ class Charging_Market(Model): #ModelDF):
         consumption_slope_mass = bet_list['vehicle_profile'].map(consumption_slope_mass_lookup).to_numpy(dtype=float)
         consumption_urban_factor = bet_list['vehicle_profile'].map(consumption_urban_factor_lookup).to_numpy(dtype=float)
 
-        # bet_list['payload'] is sampled from a demand distribution in preprocessing without
-        # any vehicle-specific cap, so cap it here against the runtime payload_max.
+        # bet_list['payload'] is sampled from a demand distribution in preprocessing without any vehicle-specific cap, so cap it here against the runtime payload_max.
         payload = np.minimum(bet_list['payload'].to_numpy(dtype=float), payload_max)
 
         # Consumption parametrization (urban/highway kWh) depends on payload and vehicle profile
@@ -616,9 +578,7 @@ class Charging_Market(Model): #ModelDF):
                         payload = payload.tolist(),
                         consumption_parametrization = consumption_parametrization.tolist(),
                         soc = soc,
-                        # For the entry-side virtual corridor (bet_agent._apply_pre_entry_corridor):
-                        # the sampled local start time before the pre-entry shift, so the agent can
-                        # re-derive its start time from the corridor's elapsed pre-entry time.
+                        # For the entry-side virtual corridor (bet_agent._apply_pre_entry_corridor): the sampled local start time before the pre-entry shift, so the agent can re-derive its start time from the corridor's elapsed pre-entry time.
                         start_time_raw = start_time_raw.tolist(),
         )
         del bet_list
@@ -637,7 +597,6 @@ class Charging_Market(Model): #ModelDF):
 
         if self.enable_bet_logging:
             self.property_datacollector_bet = mesa.DataCollector(agenttype_reporters = self.property_type_reporter)
-            # self.property_datacollector = mesa.DataCollector(agenttype_reporters = self.property_type_reporter)
             self.property_datacollector_bet.collect(self)
             self.bet_property_log = self.property_datacollector_bet.get_agenttype_vars_dataframe(BET)
             # Restrict to this call's own bet agent cohort:
@@ -754,30 +713,8 @@ class Charging_Market(Model): #ModelDF):
 
     def _login_charge_point(self, bet_agent, cpo_agent, cp_to_connect, charger_type: ChargerType) -> None:
         """Connect a BET agent to a charge point and update the CPO availability counters.
-
-        Refused, leaving the charge point free, in the two cases where the BET is in no position
-        to use it. Both are the same thing from the CPO's side -- handing a charger to a truck that
-        is not waiting for one -- and both used to be written straight into the agent anyway:
-
-          - It already holds another charge point. break_stats carries a single (station, cp) pair,
-            so connecting a second one overwrote the first and orphaned it: that charge point stayed
-            CPAvailability.occupied with no remaining path able to reach _logout_charge_point for it.
-          - Its activity_goal is not charging-shaped, i.e. it is driving, parking or resting
-            somewhere else. Connecting it regardless forced activity to prepare_charging while
-            activity_goal stayed e.g. driving, and no branch of step_behavior_model dispatches that
-            pair, so the truck idled for the rest of the run still holding the slot (measured in the
-            15% run: 208 BETs, entered a median 41 min after they had left that station's queue).
-
-        charger_type_connected is what identifies a held charge point: it is written only here and
-        cleared only in _logout_charge_point/_logout_parking_lot, whereas break_stats' station/cp
-        pair is shared with parking spots and so cannot answer the question on its own.
-
-        Callers have already taken the id out of the queue by this point, so a refusal just leaves
-        the charge point for the next BET rather than stranding anything.
-
-        Returns whether the BET was connected, so callers that branch on it -- cpo_agent's
-        login_adhoc_cp, and through it the open-plan behavior model -- can tell a refusal from a
-        successful connection instead of reporting every attempt as charging.
+        charger_type_connected is what identifies a held charge point: it is written only here and cleared only in _logout_charge_point/_logout_parking_lot, whereas break_stats' station/cp pair is shared with parking spots and so cannot answer the question on its own.
+        Returns whether the BET was connected, so callers that branch on it -- cpo_agent's login_adhoc_cp, and through it the open-plan behavior model -- can tell a refusal from a successful connection instead of reporting every attempt as charging.
         """
         if bet_agent.break_stats.charger_type_connected != ChargerType.none:
             held = (bet_agent.break_stats.station_id, bet_agent.break_stats.cp_id_connected)
@@ -800,11 +737,7 @@ class Charging_Market(Model): #ModelDF):
         elif charger_type == ChargerType.lpc: # == 'lpc':
             bet_agent.break_stats.charger_type_connected = ChargerType.lpc
             cpo_agent.n_cp_available[int(ChargerType.lpc.value)] -= 1
-        # Set on every path, not per charger type: an LPC connection used to leave activity at
-        # whatever the BET arrived in (driving_to_station, queueing, ...), which is not a state any
-        # of the charging branches of step_behavior_model picks up. With the goal check above, the
-        # only goals that reach this point are onroute_break and overnight_break -- exactly the two
-        # the dispatch handles -- so every connection made here lands in a dispatchable state.
+
         if bet_agent.activity_goal == BETActivityGoal.overnight_break:
             bet_agent.activity = BETActivity.prepare_charging_overnight
         else:
@@ -874,12 +807,6 @@ class Charging_Market(Model): #ModelDF):
         elif charger_type == ChargerType.lpc:
             queue = cpo_agent.queue_spots_lpc
 
-        # Idempotent across the whole station, not just this one deque. A BET waiting here for a
-        # different charger type is the same single queueing vehicle, so a change of type has to
-        # move it rather than register it a second time: leaving the earlier entry in place is how
-        # a BET ended up in several of this station's queues at once (measured in the 15% run:
-        # 9004 BETs in more than one queue, up to seven), each of which assign_queue would later
-        # serve independently.
         already_queued = any(bet_agent.unique_id in q for q in queues)
         for other in queues:
             if other is not queue:
@@ -893,11 +820,7 @@ class Charging_Market(Model): #ModelDF):
             queue.append(bet_agent.unique_id)
         if not already_queued:
             cpo_agent.n_queueing += 1
-        # The activity has to be set on every path, not just for the two break-shaped goals: a
-        # pure charging stop (StopType.charging_only / BreakType.no_break) carries
-        # BETActivityGoal.charging, and leaving the activity untouched for it meant the agent
-        # stayed in whatever state it arrived in -- driving_to_station -- which re-runs
-        # drive_to_station()/register_reserved_cp() on every tick instead of waiting in the queue.
+       
         if bet_agent.activity_goal == BETActivityGoal.overnight_break:
             bet_agent.activity = BETActivity.queueing_overnight
         else:
@@ -948,13 +871,7 @@ class Charging_Market(Model): #ModelDF):
         cpo_agent.cpo_reserved_queue.add(key)
         if newly_queued:
             cpo_agent.n_queueing += 1
-        # Every break type has to land in a queueing activity, not just the break-shaped ones. A
-        # reserved pure charging stop (StopType.charging_only / BreakType.no_break) matched neither branch, so the agent
-        # kept the activity it arrived with -- driving_to_station -- and step_behavior_model then
-        # re-ran drive_to_station() -> register_reserved_cp() -> here on every tick until its
-        # window opened. Measured on a 2000-BET run: 69321 agent-steps (578 agent-hours) spent
-        # spinning in driving_to_station, all of them BreakType.no_break, up to 2.3 h per stop,
-        # during which the truck neither rests nor accumulates queueing time.
+
         if bet_agent.planned_charging_stop.break_type == BreakType.full_rest:   # End-of-day stop / overnight stop
             bet_agent.activity = BETActivity.queueing_overnight
         else:
@@ -1069,8 +986,7 @@ class Charging_Market(Model): #ModelDF):
         one-shot re-decision in _replan_from_queue) stayed registered and was later assigned a spot
         it never drove to, arriving as BETActivity.parking from wherever it really was. And
         assign_spots did not call this at all, so n_queueing_parking was incremented on every
-        enqueue and decremented only on the walk-away path: measured on run 104, the counter read 26
-        across the network while the deques held 0 entries.
+        enqueue and decremented only on the walk-away path.
         """
         bet_id = bet_agent.unique_id
         queue = parking_agent.queue_spots_parking
@@ -1203,11 +1119,6 @@ class Charging_Market(Model): #ModelDF):
     def _compute_bet_activity(self, accumulator_attr, id_filter=None):
         """Shared per-activity BET agent counter. If id_filter is None, counts every live BET
         agent; otherwise restricts the count to unique_ids present in id_filter."""
-        # Cache the static index metadata once instead of rebuilding it from the BETActivity
-        # enum on every tick (this reporter runs unconditionally every step). The required
-        # O(n_bet) scan below stays as-is: it produces a live snapshot needed for the
-        # accumulated postprocessing log and can't be avoided without incrementally tracking
-        # every agent.activity assignment across the codebase.
         if not hasattr(self, "_bet_activity_index"):
             activities = list(BETActivity)
             self._bet_activity_index = {act: i for i, act in enumerate(activities)}
@@ -1280,44 +1191,6 @@ class Charging_Market(Model): #ModelDF):
 
         return
 
-    def run_model_profiling(self, n_steps):
-        """Run the model with periodic cProfile snapshots to identify performance bottlenecks."""
-        # Function for debugging and find slowest bottlenecks in the code
-        profile_every = 50  # Profile every 50 steps
-        top_n = 30          # Show top 30 slowest functions
-
-        project_root = os.getcwd()
-        project_files = []
-        for root, dirs, files in os.walk(project_root):
-            for f in files:
-                if f.endswith(".py"):
-                    project_files.append(os.path.join(root, f))
-
-        for step in tqdm(range(n_steps), desc="Running model..."):
-            if step % profile_every == 0:
-                profiler = cProfile.Profile()
-                profiler.enable()
-                self.step(n_steps)
-                profiler.disable()
-
-                print(f"\n=== Profiler results at step {step} (project functions only, top {top_n} by cumulative time) ===")
-                stats = pstats.Stats(profiler)
-                # Filter to functions defined in project files using their full paths, then sort
-                # by cumulative time, BEFORE stripping dirs for display. strip_dirs() rewrites
-                # filenames to bare basenames in place, so filtering after it would compare
-                # basenames against full project-file paths and match nothing.
-                project_items = [
-                    (func, entry) for func, entry in stats.stats.items()
-                    if any(os.path.abspath(func[0]).startswith(os.path.abspath(f)) for f in project_files)
-                ]
-                project_items.sort(key=lambda item: item[1][3], reverse=True)  # entry[3] == cumulative time
-                for (filename, lineno, funcname), (cc, nc, tt, ct, callers) in project_items[:top_n]:
-                    print(f"{os.path.basename(filename)}:{lineno}({funcname}) | cumulative time: {ct:.6f}s, total time: {tt:.6f}s, calls: {nc}")
-                print("="*50)
-            else:
-                self.step(n_steps)
-        return
-    
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog='Agent Based Simulation', description="Agent Based Simulation of the BET charging market in a specified area.")
@@ -1328,12 +1201,8 @@ if __name__ == "__main__":
 
     with open(args.config, 'r') as file:
         config = yaml.safe_load(file)
-    # with open(config["truck_params"], 'r') as truck_file:
-    #     truck_params = yaml.safe_load(truck_file)
-    # model_seed (optional): fixes the agent activation order (shuffle_do) and every model.random
-    # draw, making a run reproducible. Unset = a fresh seed per run, as before.
+    # model_seed (optional): fixes the agent activation order (shuffle_do) and every model.random draw, making a run reproducible. Unset = a fresh seed per run, as before.
     model = Charging_Market(config, seed=config.get('model_seed'))
     steps = int(config["simulate_number_of_days"] * 24 * 3600 / config["dt"])
 
     Charging_Market.run_model(model, steps)
-    # Charging_Market.run_model_profiling(model, steps)
