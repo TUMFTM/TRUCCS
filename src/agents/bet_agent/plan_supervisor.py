@@ -1,19 +1,8 @@
-"""Plan supervision for a BET: when to plan, whether the current plan still holds, what to do
-when a station turns out bad on arrival.
+"""Plan supervision for a BET.
 
-Sits between the behavior model (which executes the plan tick by tick) and the planning /
-reservation modules (which produce it). Three responsibilities:
-
-- charging_stop_planning_step: the per-tick planning trigger. Scheduled from main.py through
-  mesa's shuffle_do on the agent hook BET.charging_stop_planning_step, which forwards here.
-- replanning_step and the _check_* methods: pre-arrival monitoring of the committed stop (SOC /
-  time reachability, published waiting time, price drift, viability of a held reservation), and
-  the replan when one of them fails.
-- continue_no_cp_available / continue_no_parking_available: rejection on arrival (wait or price
-  over the accepted limit, lost reservation window) -- queue here or redirect.
-
-`self.agent` is the truck; all truck state stays on it.
+Sits between the behavior model, which executes the plan, and the planning and reservation modules, which produce it.
 """
+
 import sys
 import os
 
@@ -24,15 +13,23 @@ from utils.dataclasses import StopCandidate
 
 
 class PlanSupervisor:
+    """Decides when a truck plans, monitors the committed stop and handles rejections on arrival."""
     def __init__(self, agent):
+        """Bind the supervisor to its truck.
+
+        Args:
+            agent: The BET agent this supervisor plans for. All truck state stays on the agent.
+        """
         self.agent = agent
         self.model = agent.model
 
     def charging_stop_planning_step(self, cached_charging_stops=None) -> None:
-        """Trigger charging stop planning if no stop is already planned and the agent is driving or waiting to start.
+        """Start charging stop planning if the truck has no plan and is driving or about to start.
 
-        `cached_charging_stops`, if given, is reused instead of recomputing calc_charging_stops
-        (see replanning_step, which already ran the identical reachability computation).
+        After a failed attempt, planning is retried at most once per charging_stop_replanning_frequency.
+
+        Args:
+            cached_charging_stops: Stop list already computed for the current state, reused instead of solving again.
         """
         if not self.agent.planned_charging_stop.planning_done == -1:
             return
@@ -53,11 +50,10 @@ class PlanSupervisor:
     def _plan_charging_stop(self, cached_charging_stops=None) -> None:
         """Produce the plan for the remaining tour and commit its first stop.
 
-        The reservation controller owns the production step: NoReservationController simply runs
-        the planning strategy, BETReservationController negotiates slots around it and may suspend
-        while a batch-scheduling CPO is computing. `cached_charging_stops` is a stop list the
-        caller already solved with identical inputs (replanning_step ran the same reachability
-        computation); only a controller that does not re-solve can reuse it.
+        The reservation controller runs the planning strategy and, if reservations are enabled, books the stops. If it finds no stop, an unreserved plan is used instead. Returns without a plan while a quote round with batch-scheduling CPOs is still open.
+
+        Args:
+            cached_charging_stops: Stop list already computed for the current state, reused instead of solving again.
         """
         agent = self.agent
         reservation_system = agent.bet_behavior.reservation_system
@@ -98,9 +94,10 @@ class PlanSupervisor:
         return
 
     def _record_plan_shape(self) -> None:
-        """Record on the agent how many stops the plan it just received holds and which stop
-        follows the first one. Only stop[0] is executed under next_tour_stop, so this is the only
-        record of what the discarded tail contained (logged per step as plan_n_stops / plan_next_*)."""
+        """Store the number of stops in the new plan and the stop after the first one on the agent.
+
+        The values are logged per step as plan_n_stops and plan_next_*.
+        """
         # stop[0] is still at the head of the list at this point (update_planned_charging_stop has not consumed it yet), so index 1 is the follow-up.
         plan = self.agent.charging_stops_route or []
         self.agent.last_plan_n_stops = len(plan)
@@ -118,30 +115,14 @@ class PlanSupervisor:
         return
 
     def continue_no_cp_available(self, cpo_agent, cp_type, force_replan: bool = False) -> None:
-        """Handle rejection at a charge point whose estimated wait exceeds waiting_duration_max,
-        or whose price is rejected at arrival.
+        """Decide whether to queue or drive on after a charge point rejected the truck on arrival.
 
-        If allow_charging_stop_replanning is enabled, the periodic pre-arrival checks
-        (replanning_step -> check_waiting_time / check_charging_price) already monitor this station's
-        estimated wait and price while en route and redirect away from it before arrival whenever a
-        better alternative exists. Reaching this rejection then means those checks already found no
-        better option as of their last run, so accept the wait/price and queue here directly instead
-        of repeating the same comparison now.
+        With allow_charging_stop_replanning enabled the truck queues here, since the pre-arrival checks already compared this station with the alternatives. Otherwise the stops are recomputed and the truck drives on only if a different station with a charger is found.
 
-        If replanning is disabled, no such pre-arrival vetting ever happens, so recompute the best
-        reachable charging stop from the agent's current state and commit to it here: if the current
-        station is still the cheapest reachable option despite the excessive wait, queue here; otherwise
-        resume driving toward the better one found.
-
-        force_replan takes that second path even when replanning is enabled. It exists for the one
-        caller whose premise the short-circuit above does not hold for: a reservation whose window
-        elapsed while the truck was still queueing. The pre-arrival checks vetted this station on
-        waiting time and price, not on a booking that has since been lost, and the truck has just
-        spent the whole window queueing, so its arrival time everywhere has moved. Dropping into the
-        ad-hoc queue here on the strength of a comparison made before any of that happened is what
-        left trucks waiting hours at the station they had just given up on -- every such give-up
-        (8 of them, 12.6 h) stayed at the same station. The recomputation keeps this station as a
-        candidate and may well pick it again; the point is that it is chosen rather than defaulted to.
+        Args:
+            cpo_agent: The CPO that rejected the truck.
+            cp_type: Charger type the truck asked for.
+            force_replan: Recompute even if replanning is enabled. Used when a reservation window elapsed while the truck was queueing.
         """
         if self.agent.allow_charging_stop_replanning and not force_replan:
             self.agent.model._login_cpo_queue(
@@ -219,17 +200,13 @@ class PlanSupervisor:
         return
 
     def continue_no_parking_available(self, station_agent, force_replan: bool = False) -> None:
-        """Handle rejection at a parking lot whose estimated wait exceeds waiting_duration_max_parking.
+        """Decide whether to queue or drive on after a parking lot rejected the truck on arrival.
 
-        See continue_no_cp_available: if allow_charging_stop_replanning is enabled, the periodic
-        pre-arrival check already vetted this station against the alternatives while en route, so
-        accept the wait and queue here directly. Otherwise, recompute the best reachable stop from
-        the agent's current state and commit to it, queueing here if this station is still the
-        cheapest reachable option despite the excessive wait.
+        Parking counterpart of continue_no_cp_available. Any real stop, charging or parking, is accepted as the alternative.
 
-        force_replan is the rest_only counterpart of continue_no_cp_available's, for a parking
-        reservation whose window elapsed while the truck was still queueing -- see there for why
-        the pre-arrival vetting no longer speaks to that situation.
+        Args:
+            station_agent: The parking lot or CPO that rejected the truck.
+            force_replan: Recompute even if replanning is enabled. Used when a parking reservation window elapsed while the truck was queueing.
         """
         if self.agent.allow_charging_stop_replanning and not force_replan:
             self.agent.model._login_parking_lot_queue(parking_agent=station_agent, bet_agent=self.agent)
@@ -285,8 +262,10 @@ class PlanSupervisor:
         return
 
     def replanning_step(self) -> None:
-        '''Check reachability in terms of time and soc. Cancel the current reservation and replan the charging stop if the planned stop is no longer reachable/optimal.
-        This reachability recheck is independent of real_world_delay (delay simulation only affects predicted velocity, not whether a stale plan should be reconsidered).'''
+        """Check the committed stop while driving and replan if it no longer holds.
+
+        Reachability (SOC and time) is rechecked once SOC is at or below the recharging threshold, or always under real_world_delay. Waiting time and price are checked only for stops without a confirmed reservation.
+        """
         # calc_charging_stops is an expensive full reachability+scoring pass, so skip it while SOC is
         # comfortably above the recharging threshold: the current plan can't yet have drifted into an
         # SOC problem, so there is nothing for a recompute to catch this cycle. Below the threshold (or
@@ -299,7 +278,7 @@ class PlanSupervisor:
             recheck_reachability_done = True
             # return
 
-        '''Check waiting time and pricing at CPO/parking lot and adapt planned charging stop accordingly'''
+        # Check waiting time and pricing at CPO/parking lot and adapt planned charging stop accordingly
         # Run, when no reservation_system or when reservation_system is active but the current plan has no confirmed reservation (cp_id == -1: cost_aware_reservation opted out, or negotiation fell back to an ad hoc plan)
         if not self.agent.bet_behavior.reservation_system.enabled or self.agent.planned_charging_stop.cp_id == -1:
             for feasible_check in [self._check_waiting_time, self._check_waiting_time_parking, self._check_charging_price]:
@@ -313,13 +292,12 @@ class PlanSupervisor:
         return
 
     def _reserved_stop_still_viable(self) -> bool:
-        """Whether the stop the truck currently holds a confirmed reservation for is still usable.
+        """Check whether the reserved stop can still be used.
 
-        This asks a physics question -- can the truck still get there, with charge left, in time,
-        and get away again -- deliberately NOT "would the planner still choose this station".
+        Tests physical feasibility only, not whether the planner would still choose the station.
 
-        Costs one get_reachable_station pass (~17 ms) instead of a full calc_charging_stops solve,
-        plus a second pass only for the thin-SOC lookahead below.
+        Returns:
+            False if the station is out of range, SOC on arrival is below soc_min, a driving-time limit is exceeded before arrival, the truck arrives after the reserved window has ended, or no further stop is reachable after it. True otherwise.
         """
         pcs = self.agent.planned_charging_stop
         if pcs.station_id <= 0:
@@ -383,6 +361,13 @@ class PlanSupervisor:
     def _check_soc_delay_reachability(self):
         # Check if BET can reach the planned station in time with the current velocity prediction, if not, replan the charging stop
         # cp_id == -1 means the current plan has no confirmed reservation
+        """Check that the planned stop is still reachable and replan if it is not.
+
+        A confirmed reservation is cancelled only if the stop has become unusable.
+
+        Returns:
+            The feasible stops computed for the check, or None if none were computed or found.
+        """
         if self.agent.planned_charging_stop.cp_id != -1:
             # A confirmed reservation is abandoned only once the stop has become physically
             # unusable. Returns no plan: the caller only feeds the return
@@ -415,6 +400,15 @@ class PlanSupervisor:
         return charging_stops
 
     def _check_waiting_time(self, cached_charging_stops=None, recheck_reachability_done=False):
+        """Check the published waiting time at the planned charging stop.
+
+        Args:
+            cached_charging_stops: Stops from the reachability recheck, if it already ran.
+            recheck_reachability_done: Whether cached_charging_stops is valid for this tick.
+
+        Returns:
+            (feasible stops, planned CPO) if the wait exceeds waiting_duration_max, else (None, None).
+        """
         if self.agent.planned_charging_stop.station_id <= 0 or self.agent.planned_charging_stop.stop_type not in [StopType.charging_and_resting, StopType.charging_only]:
             return None, None
 
@@ -440,12 +434,14 @@ class PlanSupervisor:
         return charging_stops, cpo_agent_planned
 
     def _check_waiting_time_parking(self, cached_charging_stops=None, recheck_reachability_done=False):
-        """Pre-arrival equivalent of check_waiting_time for rest_only (parking-only) stops.
+        """Check the published waiting time at the planned parking-only stop.
 
-        Mirrors check_waiting_time's CPO handling exactly: only acts if the station provides a live
-        waiting-time approximation (waiting_time_approx_flag) and we're within its pre-arrival info
-        window; otherwise it doesn't attempt an estimate here at all. (The at-arrival fallback
-        self.agent-estimate for parking, analogous to request_cp's, lives in request_parking_lot_spot.)
+        Args:
+            cached_charging_stops: Stops from the reachability recheck, if it already ran.
+            recheck_reachability_done: Whether cached_charging_stops is valid for this tick.
+
+        Returns:
+            (feasible stops, planned station) if the wait exceeds waiting_duration_max_parking, else (None, None).
         """
         if self.agent.planned_charging_stop.station_id <= 0 or self.agent.planned_charging_stop.stop_type != StopType.rest_only:
             return None, None
@@ -476,15 +472,17 @@ class PlanSupervisor:
         return charging_stops, parking_agent_planned
 
     def _check_charging_price(self, cached_charging_stops=None, recheck_reachability_done=False):
-        """Pre-arrival price-drift check, analogous to check_waiting_time but for price.
+        """Check whether the price at the planned charging stop has risen since planning.
 
-        The planning heuristic only treats price as a soft ranking cost (c_charging_price), so a stop
-        can be chosen even while already over charge_price_accept if nothing better was reachable at
-        planning time -- recomputing again here would find the same answer and waste cycles. This only
-        acts when the CPO's price for our planned charger type has moved since the stop was chosen
-        (charging_price_at_planning) AND is now over charge_price_accept, i.e. a genuine price increase
-        that the original decision never accounted for, not a price that was already being accepted as
-        the best available option.
+        Acts only if the price changed since the stop was chosen and is now above
+        charge_price_accept.
+
+        Args:
+            cached_charging_stops: Stops from the reachability recheck, if it already ran.
+            recheck_reachability_done: Whether cached_charging_stops is valid for this tick.
+
+        Returns:
+            (feasible stops or None, planned CPO), or (None, None) if the station publishes no price.
         """
         if self.agent.planned_charging_stop.station_id <= 0 or self.agent.planned_charging_stop.stop_type not in [StopType.charging_and_resting, StopType.charging_only]:
             return None, None
@@ -511,8 +509,11 @@ class PlanSupervisor:
         return charging_stops, cpo_agent_planned
 
     def _get_currently_feasable_charging_stops(self):
-        """Fresh ad-hoc solve from the truck's current state (a feasibility recheck, never a plan to
-        be negotiated, hence ReservationPricing.none)."""
+        """Compute the feasible stops from the current state, without reservation pricing.
+
+        Returns:
+            The stop list, or None if no stop is feasible.
+        """
         charging_stops = self.agent.bet_behavior.charging_planning_system.calc_charging_stops(
             planning_start_route_state=self.agent.route_state,
             planning_start_soc=self.agent.soc,

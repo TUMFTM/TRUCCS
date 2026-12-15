@@ -150,8 +150,6 @@ def create_property_log_reporters():
         'start_time': 'start_time',
         'distance_before_entry': 'distance_before_entry',
         'distance_after_exit': 'distance_after_exit',
-        # 'battery_properties': lambda agent: serialize_array(agent.battery_properties),
-        # 'charging_power_max': lambda agent: serialize_array(agent.charging_power_max),
         'mass_empty': lambda agent: agent.vehicle_class.mass_empty,  #'mass',
         'mass_max': lambda agent: agent.vehicle_class.mass_max,
         'battery_energy_netto': lambda agent: agent.vehicle_class.battery_energy_netto,
@@ -200,19 +198,8 @@ def create_property_log_reporters():
         'waiting_duration_max': lambda agent: serialize_array(agent.waiting_duration_max),
         'origin_location': lambda agent: serialize_array(agent.origin_location),
         'destination_location': lambda agent: serialize_array(agent.destination_location),
-        # 'acceleration_distribution': lambda agent: serialize_array(agent.vehicle_class.acceleration_distribution),
         'route_segments': lambda agent: serialize_array(agent.route_segments),
         'route_cpo_info': lambda agent: serialize_array(agent.route_cpo_info),
-
-        # 'acceleration_distribution': lambda agent: serialize_array(agent.acceleration_distribution),
-
-        # 'route_coordinates': lambda agent: serialize_array(agent.route_coordinates),
-        # 'data_battery_resistance_internal': lambda agent: serialize_array(agent.data_battery_resistance_internal),
-        # 'data_battery_charge_ocv': lambda agent: serialize_array(agent.data_battery_charge_ocv),
-        # 'data_battery_discharge_ocv': lambda agent: serialize_array(agent.data_battery_discharge_ocv),
-        # 'data_electric_machine_efficiency_map': ... (add if needed)
-        # 'data_charging_curve': lambda agent: serialize_array(agent.data_charging_curve),
-        # 'data_electric_machine_map': lambda agent: serialize_array(agent.data_electric_machine_map),
     }
 
     parking_property_reporter = {
@@ -232,11 +219,9 @@ def create_state_log_reporters(bet_columns: list | None = None):
     None (default) returns every field, unchanged.
     """
     bet_state_reporter = {
-        # 'time': 'time_of_day',
         'start_time': 'start_time',
         'activity': 'activity',
         'activity_goal': 'activity_goal',
-        # 'position': lambda agent: serialize_array(agent.position),
         'route_state': lambda agent: serialize_memo(agent, 'route_state', agent.route_state),
         'traveled_distance': 'traveled_distance',
         'distance_to_destination': 'distance_to_destination',
@@ -269,7 +254,6 @@ def create_state_log_reporters(bet_columns: list | None = None):
         bet_state_reporter = {k: v for k, v in bet_state_reporter.items() if k in bet_columns}
 
     cpo_state_reporter = {
-        # "time": "time_of_day",
         "n_cp_available": lambda agent: serialize_memo(agent, "n_cp_available", agent.n_cp_available),
         "n_queueing": 'n_queueing',
         "n_parking": 'n_parking',
@@ -279,19 +263,10 @@ def create_state_log_reporters(bet_columns: list | None = None):
         "current_available_power_site": 'current_available_power_site',
         "waiting_time_approx": lambda agent: serialize_memo(agent, "waiting_time_approx", agent.waiting_time_approx),
         "charge_points": lambda agent: serialize_memo(agent, "charge_points", [[cp.cp_id, cp.charger_type.value, cp.power_max, cp.power_is, cp.power_avg, cp.availability.value, cp.bet_unique_id, cp.time_charging, cp.reservability.value] for cp in agent.charge_points]),
-        # The deques go in unwrapped: _normalize copies them anyway, so the list() these used to
-        # build was a second copy. cpo_reserved_queue keeps its list() -- it is a set, which
-        # _normalize deliberately does not handle (JSON has no set, and the ordering has to stay
-        # the caller's explicit choice).
         "queue_spots_ccs": lambda agent: serialize_memo(agent, "queue_spots_ccs", agent.queue_spots_ccs),
         "queue_spots_mcs": lambda agent: serialize_memo(agent, "queue_spots_mcs", agent.queue_spots_mcs),
         "queue_spots_lpc": lambda agent: serialize_memo(agent, "queue_spots_lpc", agent.queue_spots_lpc),
         "cpo_reserved_queue": lambda agent: serialize_memo(agent, "cpo_reserved_queue", list(agent.cpo_reserved_queue)) if hasattr(agent, "cpo_reserved_queue") else "",
-        # A CPO runs its own parking lot -- same deque, same assign_spots, same waiting-time
-        # estimate as a PARKING agent -- but only n_parking above was ever reported, so its queue
-        # and capacity were invisible in the output while CPO sites hold 16771 of the network's
-        # spots against 30545 at public lots. Mirrors the parking_state_reporter entries below so
-        # the two lot types can be analysed with the same code.
         "n_queueing_parking": 'n_queueing_parking',
         "parking_spots_available": 'parking_spots_available',
         "parking_spots": lambda agent: serialize_memo(agent, "parking_spots", [list(agent.parking_spots)]),
