@@ -10,12 +10,6 @@ from utils.enums import StopType, StationType, BreakType, ChargerType, Reservati
 from utils.dataclasses import StopCandidate, StopAction, HOSState
 from utils.virtual_corridor import is_virtual_station_id
 
-_DESTINATION_STATION_TYPES = frozenset({
-    StationType.depot_parking,
-    StationType.depot_cpo,
-    StationType.exit_node,
-})
-
 class BETPlanningControllerFarthestReachable(BETPlanningBase):
     """Farthest-reachable planning, expressed as a skip-or-stop walk over the reachable stations.
 
@@ -43,9 +37,7 @@ class BETPlanningControllerFarthestReachable(BETPlanningBase):
         hos_local = copy.copy(planning_start_hos if planning_start_hos is not None else self.agent.hos_state)
         base_time = planning_start_time if planning_start_time is not None else self.agent.time_of_day
 
-        # 0 station_id, 1 seg_idx, 2 distance_to_route_exit, 3 time_to_route_exit, 4 soc_at_route_exit,
-        # 5 detour_time, 6 detour_distance, 7 delta_soc_detour, 8 station_type,
-        # 9 detour_time_back, 10 detour_distance_back, 11 delta_soc_detour_back
+        # 0 station_id, 1 seg_idx, 2 distance_to_route_exit, 3 time_to_route_exit, 4 soc_at_route_exit, 5 detour_time, 6 detour_distance, 7 delta_soc_detour, 8 station_type, 9 detour_time_back, 10 detour_distance_back, 11 delta_soc_detour_back
         stations = self.agent.tour_simulation_function.get_reachable_station(
             planning_start_route_state=route_state,
             planning_start_soc=soc,
@@ -55,9 +47,7 @@ class BETPlanningControllerFarthestReachable(BETPlanningBase):
         if not stations:
             return []
 
-        # A station the caller has ruled out (a CPO that just refused a reservation) is dropped from
-        # the scan entirely, so the skip test looks past it to the next real candidate instead of
-        # treating it as a station the truck could have stopped at.
+        # A station the caller has ruled out (a CPO that just refused a reservation) is dropped from the scan entirely, so the skip test looks past it to the next real candidate instead of treating it as a station the truck could have stopped at.
         if excluded_station_ids:
             stations = [row for row in stations if int(row[0]) not in excluded_station_ids]
             if not stations:
@@ -75,10 +65,7 @@ class BETPlanningControllerFarthestReachable(BETPlanningBase):
         hos_local = copy.copy(hos0)
 
         plan: list[StopAction] = []
-        # Offsets carried across stops: how much SOC the stops so far have added, and how far along
-        # the route (time and distance) the truck now is. `elapsed` is the wall-clock time those
-        # stops cost -- their dwell plus the leg back out to the mainline -- which the station rows
-        # know nothing about, since every row's time is pure mainline driving time.
+        # Offsets carried across stops: how much SOC the stops so far have added, and how far along the route (time and distance) the truck now is. `elapsed` is the wall-clock time those stops cost -- their dwell plus the leg back out to the mainline -- which the station rows know nothing about, since every row's time is pure mainline driving time.
         soc_offset = 0.0
         mainline_time = 0.0
         mainline_distance = 0.0
@@ -98,18 +85,8 @@ class BETPlanningControllerFarthestReachable(BETPlanningBase):
                     soc_delta_recharged=0.0, soc_goal_charging=0.0,
                     stop_type=StopType.no_stop, break_type=BreakType.no_break)
                 skip_ok = self.feasibility_check(next_stop, drive_through, hos_local)
-                # Reaching the next station is not enough when this one can charge: SOC has to enter
-                # the skip decision, or the walk -- which picks where to stop purely from HOS --
-                # drives a full battery past every charger and takes its break wherever the clock
-                # happens to run out. Measured with no SOC in this decision, a truck entered at 0.98
-                # SOC, was planned straight to a parking lot 330 km away past five CPOs, rested there
-                # without charging at 0.098 and died 198 km short.
-                #
-                # Worked example (agent 6029, stranded at 0 SOC with 198 km still to go): at its
-                # last charger it was 3.20 h into its consecutive clock and the next charger sat at
-                # 4.46 h against a margined limit of 4.167 h -- not reachable, so the skip is
-                # refused and it charges where it stands. Without this it drove on and was forced to
-                # stop 75 km later at the last parking lot that fit inside its budget, on 0.098 SOC.
+                
+                # Reaching the next station is not enough when this one can charge: SOC has to enter the skip decision, or the walk -- which picks where to stop purely from HOS -- drives a full battery past every charger and takes its break wherever the clock happens to run out.
                 if skip_ok and stop_i.station_type in (StationType.public_cpo, StationType.depot_cpo):
                     if not self._charger_reachable(stations, i + 1, hos_local, soc_offset, mainline_time, mainline_distance):
                         skip_ok = False
@@ -131,9 +108,7 @@ class BETPlanningControllerFarthestReachable(BETPlanningBase):
             if stop_i.station_type in self.agent.terminal_station_types:
                 break
 
-            # Carry the stop forward. The HOS projection and the SOC/route offsets are the same
-            # quantities _state_after_stop computes; they are kept as offsets here so the single
-            # scan's rows stay usable instead of needing a fresh planning origin.
+            # Carry the stop forward. The HOS projection and the SOC/route offsets are the same quantities _state_after_stop computes; they are kept as offsets here so the single scan's rows stay usable instead of needing a fresh planning origin.
             hos_local.time_driving += stop_i.time_to_station
             hos_local.time_driving_total += stop_i.time_to_station
             hos_local.reset_after_break(best.break_type)
