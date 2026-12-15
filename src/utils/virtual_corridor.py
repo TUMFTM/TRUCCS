@@ -40,7 +40,7 @@ reaches its route end -- and leaves the simulation -- first. Only the *plan* cha
 
 The terminal row
 ----------------
-The DP needs a terminal row to return a complete plan. With the corridor on, a cross-border tour
+A planner needs a terminal row to return a complete plan. With the corridor on, a cross-border tour
 ends either at the foreign destination (when it lies inside the driving-time window) or at the
 window's cut point. Both are typed ``depot_cpo``: with destination charging enabled its SOC floor
 is ``soc_min``, which is the intended "open end" -- the truck may reach the cut point nearly
@@ -156,8 +156,7 @@ class VirtualStation:
 
     One instance per model, shared by all virtual rows: they are all the same assumption. It
     carries exactly the attributes the planners read off a real CPO (see
-    BETPlanningControllerDynamicProgramming._pack_stations, BETPlanningControllerFarthestReachable
-    ._best_action_at / set_stop_activity, BETPlanningBase.select_charger,
+    BETPlanningControllerFarthestReachable._best_action_at / set_stop_activity, BETPlanningBase.select_charger,
     BETPlanningUtils.calculate_break_power_max, StopCandidate.estimated_*), with values that make
     the station uncapacitated and queue-free. It has no reservation controller, so the reservation
     controller books a stop there as an unreserved arrival -- which it never executes anyway.
@@ -311,8 +310,7 @@ def corridor_rows_after_exit(*, settings: CorridorSettings, distance_after_exit_
     at least half a spacing short of the foreign destination and inside the driving-time window,
     then one ``depot_cpo`` terminal at ``min(destination, window cut)``. Rows past
     ``time_horizon`` are dropped -- and if the terminal itself falls outside it, no terminal is
-    appended, which is the scan's existing "horizon truncated the route" semantics (the DP then
-    returns its best partial plan).
+    appended, which is the scan's existing "horizon truncated the route" semantics.
     """
     rows: list[tuple] = []
     if distance_after_exit_m <= 0.0 or velocity <= 0.0:
@@ -482,7 +480,7 @@ def plan_pre_entry_state(agent, settings: CorridorSettings):
     if not plan:
         return None
 
-    # Replay the stops before the border. Both DP variants and the farthest-reachable walk set
+    # Replay the stops before the border. The planners set
     # stop_start_time = base_time + mainline time to the stop + one-way detour + the dwell and
     # round-trip detours of every earlier stop, so the mainline time of each stop -- and with it
     # whether it lies before the border -- can be recovered planner-independently.

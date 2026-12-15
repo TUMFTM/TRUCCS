@@ -509,33 +509,13 @@ def map_stations_to_segments(segments, stations, station_type=StationType.public
     """Map charging stations to route segments.
     Segment format: [seg_idx, edge_id, cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, no_road_driving, stations]
     Indices: 0=seg_idx, 1=edge_id, 2=cum_time_in, 3=cum_time_out, 4=cum_dist_in, 5=cum_dist_out, 6=elevation_in, 7=elevation_out, 8=no_road_driving, 9=stations
-    Station/parking lot format (list): [id, lat, lon, dist_along_route, time_along_route_s,
-    fraction_on_segment, detour_time, detour_distance, type, detour_time_back, detour_distance_back]
-    Indices: 0=id, 1=lat, 2=lon, 3=dist_along_route, 4=time_along_route_s, 5=fraction_on_segment,
-    6=detour_time, 7=detour_distance, 8=type (cpo=1 or parking_lot=0), 9=detour_time_back,
-    10=detour_distance_back
+    Station/parking lot format (list): [id, lat, lon, dist_along_route, time_along_route_s, fraction_on_segment, detour_time, detour_distance, type, detour_time_back, detour_distance_back]
+    Indices: 0=id, 1=lat, 2=lon, 3=dist_along_route, 4=time_along_route_s, 5=fraction_on_segment, 6=detour_time, 7=detour_distance, 8=type (cpo=1 or parking_lot=0), 9=detour_time_back, 10=detour_distance_back
 
-    Indices 6/7 are the leg from the route to the station, 9/10 the leg back onto the route. They
-    are asymmetric in general (exit and re-entry ramps differ), so the return leg is carried
-    explicitly rather than reconstructed by doubling the outbound one. The back-leg fields are
-    appended after `type` on purpose, so every existing index-based read of 0..8 stays valid.
+    Indices 6/7 are the leg from the route to the station, 9/10 the leg back onto the route. They are asymmetric in general (exit and re-entry ramps differ).
 
     `stations` is the candidate array from find_charging_stations_along_route:
-    [id, lon, lat, dist_along_route, detour_time, detour_distance, detour_time_back,
-    detour_distance_back].
-
-    Each touched segment's station list is left sorted by dist_along_route. That matters because
-    this function is called twice per route - once for charging stations, once for parking lots -
-    onto the same segment objects, so appending alone would leave a segment as
-    [cpos..., parkings...]: each group ordered, but not merged. bet_charging_reachability walks a
-    segment's stations in sequence and emits them to passed_charging_stations in that order, and
-    the planners read consecutive rows as consecutive stops along the route - the DP's
-    `mainline_dt = stations[i+1, 3] - stations[i, 3]` and
-    `drive_soc_steps = set_soc_index(stations[i, 4] - stations[i+1, 4])`. An unmerged list makes
-    both negative wherever a parking lot sits just behind a charging station, crediting the HOS
-    clocks and the battery for driving instead of charging them (measured before this sort: 0.9% of
-    consecutive pairs stepped backwards, worst -792 m, a third of agents affected). Harmless while
-    every detour was zero, not once the legs are real.
+    [id, lon, lat, dist_along_route, detour_time, detour_distance, detour_time_back, detour_distance_back].
     """
     seg_idx = 0
     n = len(segments)

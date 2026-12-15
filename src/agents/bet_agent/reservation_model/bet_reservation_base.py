@@ -39,8 +39,7 @@ class BETReservationBase(Pluggable, ABC):
         # Negotiation generator suspended while batch-scheduling CPOs owe an answer; None otherwise.
         # The plan supervisor must not commit or fall back while this is set.
         self.pending_generator = None
-        # Whether this controller weighs reserving against queueing per stop (see
-        # BETReservationController). Planners do not read it; they receive `pricing`.
+        # Whether this controller weighs reserving against queueing per stop (see BETReservationController). Planners do not read it; they receive `pricing`.
         self.cost_aware_reservation = False
 
     @property
@@ -60,20 +59,6 @@ class BETReservationBase(Pluggable, ABC):
         controller sees fit. May leave `pending_generator` set when a batch CPO is still computing.
         `cached_charging_stops` is a stop list the caller already solved with identical inputs; a
         controller that re-solves anyway ignores it."""
-
-    # --- offers made to a truck standing in a queue ------------------------------------------------
-    @abstractmethod
-    def queue_window_worth_pricing(self, available_s) -> bool:
-        """Whether a free window of this length at the queued station is worth evaluating at all."""
-
-    @abstractmethod
-    def consider_queue_window(self, cpo_agent, cp_idx, charger_type_val, available_s, wait_for_full_s) -> bool:
-        """Offered a charge point for `available_s` instead of waiting `wait_for_full_s` for the
-        planned stop: take it (True, the stop is re-sized and booked) or keep queueing."""
-
-    @abstractmethod
-    def consider_parking_queue_window(self, lot, spot_idx, available_s, wait_for_full_s) -> bool:
-        """Parking-spot counterpart of consider_queue_window."""
 
     # --- releasing a confirmed slot (station protocol) ------------------------------------------------
     @abstractmethod
@@ -157,15 +142,6 @@ class NoReservationController(BETReservationBase):
             battery_energy=battery_energy,
             reservation_pricing=ReservationPricing.none,
         )
-
-    def queue_window_worth_pricing(self, available_s) -> bool:
-        return False
-
-    def consider_queue_window(self, cpo_agent, cp_idx, charger_type_val, available_s, wait_for_full_s) -> bool:
-        return False
-
-    def consider_parking_queue_window(self, lot, spot_idx, available_s, wait_for_full_s) -> bool:
-        return False
 
     def cancel_reservation(self, station_id, cp_id, charger_type, start_time, duration):
         return None

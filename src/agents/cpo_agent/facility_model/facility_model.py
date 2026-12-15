@@ -5,7 +5,7 @@ from dataclasses import dataclass
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 
 from utils.dataclasses import ChargingStation
-from utils.enums import ChargerType, CPAvailability, CPReservability
+from utils.enums import ChargerType, CPAvailability
 from utils.registry import Pluggable, Registry
 
 

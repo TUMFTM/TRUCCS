@@ -1,16 +1,11 @@
-import math
 import random as rndm
-import json
 import pickle
-from shapely.geometry import LineString, Point, Polygon, MultiPolygon, MultiPoint
-from shapely.ops import split, linemerge, transform, substring
+from shapely.geometry import Point, Polygon, MultiPolygon
 from tqdm import tqdm
 import requests
-from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor, as_completed
-from multiprocessing import Pool, cpu_count
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import os
 import sys
-import ast
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
@@ -98,7 +93,6 @@ def _build_road_grid_for_nuts3(nuts3_geom, graphhopper_url, profile='car', grid_
     Returns:
         List of cell geometries (Polygon/MultiPolygon) in EPSG:4326
     """
-    import math
     from shapely.ops import transform as shapely_transform
     from shapely.geometry import box
     

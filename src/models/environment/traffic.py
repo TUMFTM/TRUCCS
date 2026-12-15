@@ -1,13 +1,11 @@
 import ast
 import csv
-import math
 # import yaml
 # import json
 import numpy as np
 from scipy.stats import gaussian_kde
 
 
-from utils import utils
 
 def traffic_model(vehicle, params, road_network):
     """Apply ambient traffic adjustments to vehicle velocity and acceleration (stub)."""

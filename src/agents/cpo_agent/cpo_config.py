@@ -22,7 +22,7 @@ from dataclasses import dataclass
 import pandas as pd
 
 from utils.enums import (CPOReservationAssignmentPolicy, CPOReservationMisusePolicy,
-                         CPReservationPriceLogic, ReservationOfferMode)
+                         CPReservationPriceLogic)
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,13 +41,11 @@ class CPOConfig:
     ## Reservation
     reservation_assignment_policy: CPOReservationAssignmentPolicy
     reservation_misuse_policy: CPOReservationMisusePolicy
-    reservation_offer_mode: ReservationOfferMode
     time_split_reservation_schedule: float          # [s] slot width of the reservation schedules
     time_delay_reserved_bet_removal: float          # [s]
     allowed_max_time_before_reservation: float      # [s]
     allowed_min_time_before_reservation: float      # [s]
     reservation_duration_min: tuple                 # [s] shortest window booked, per charger type (CCS, MCS, LPC)
-    queue_window_offers_per_step: int               # free_schedule only
 
     ## Prices
     charging_price: tuple                           # (CCS, MCS, LPC) as configured: a value or a range each CPO samples from
@@ -88,13 +86,11 @@ class CPOConfig:
 
             reservation_assignment_policy=CPOReservationAssignmentPolicy[config['reservation_assignment_policy']],
             reservation_misuse_policy=CPOReservationMisusePolicy[config['reservation_misuse_policy']],
-            reservation_offer_mode=ReservationOfferMode[config.get('reservation_offer_mode', ReservationOfferMode.fixed_windows.name)],
             time_split_reservation_schedule=config['time_split_reservation_schedule'] * 60,                 # [min] -> [s]
             time_delay_reserved_bet_removal=config['cpo_time_delay_reserved_bet_removal'] * 60,             # [min] -> [s]
             allowed_max_time_before_reservation=config['cpo_allowed_max_time_before_reservation'] * 60.0,   # [min] -> [s]
             allowed_min_time_before_reservation=config['cpo_allowed_min_time_before_reservation'] * 60.0,   # [min] -> [s]
             reservation_duration_min=tuple(float(v) * 60.0 for v in config.get('reservation_duration_min', [0.0, 0.0, 0.0])),  # [min] -> [s]
-            queue_window_offers_per_step=int(config.get('queue_window_offers_per_step', 3)),
 
             charging_price=(config['charging_price_ccs'], config['charging_price_mcs'], config['charging_price_lpc']),
             reservation_price=(config['reservation_price_ccs'], config['reservation_price_mcs'], config['reservation_price_lpc']),

@@ -4,7 +4,7 @@ import os
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 import math
 from agents.bet_agent.behavior_model.behavior_model_base import BehaviorModelBase
-from utils.enums import BETActivityGoal, BETActivity, ChargerType
+from utils.enums import BETActivityGoal, ChargerType
 
 class BehaviorModelChooseOnArrival(BehaviorModelBase):
     name = 'choose_on_arrival'

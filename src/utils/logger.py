@@ -2,7 +2,6 @@ import array
 import json
 import dataclasses as _dc
 import numpy as np
-from typing import Dict, Tuple
 import os
 from collections import deque
 from enum import Enum
@@ -326,7 +325,6 @@ def create_state_log_reporters(bet_columns: list | None = None):
         'soc': 'soc',
         'break_stats': lambda agent: serialize_memo(agent, 'break_stats', agent.break_stats),
         'planned_charging_stop': lambda agent: "" if agent.planned_charging_stop is None else serialize_memo(agent, 'planned_charging_stop', agent.planned_charging_stop),
-        'planning_status': 'last_planning_status',
         'plan_n_stops': 'last_plan_n_stops',
         'plan_next_station': 'last_plan_next_station',
         'plan_next_break': 'last_plan_next_break',

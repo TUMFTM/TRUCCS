@@ -3,7 +3,7 @@ import os
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from agents.bet_agent.behavior_model.behavior_model_base import BehaviorModelBase
-from utils.enums import BETActivityGoal, BETActivity
+from utils.enums import BETActivityGoal
 
 class BehaviorModelPlannedCharger(BehaviorModelBase):
     name = 'planned_charger'

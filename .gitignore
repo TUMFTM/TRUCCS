@@ -1,0 +1,47 @@
+# Virtual environment
+.venv/
+
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+
+# Editor directories and files
+.vscode/
+.idea/
+
+# macOS
+.DS_Store
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Ignore development and testing scripts
+dev/
+src/agents/cpo_agent/cpo_reservation_optimizer_dev.py
+
+## Ignore Python cache files
+cache/
+
+## Ignore log and output files
+output/
+outputs/
+*.log
+
+## Ignore any environment configuration files
+.env
+.env.local
+charging_network.txt
+
+## Ignore data base
+data/initialization/
+data/population/
+data/population_characteristics/
+data/powertrain_properties/
+data/road_network/
+
+
+## Ignore Archieve
+archive/
+
+## Ignore graphhopper
+graphhopper/
