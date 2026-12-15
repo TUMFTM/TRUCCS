@@ -167,12 +167,10 @@ class BETPlanningControllerFarthestReachable(BETPlanningBase):
         if not feasible:
             if best_rejected is not None:
                 return best_rejected[1]
-            # Depot/exit rows carry a no_stop arrival action; a plain station does not, and an
-            # arrival there that nothing can be done with is not a stop.
+            # Depot/exit rows carry a no_stop arrival action; a plain station does not, and an arrival there that nothing can be done with is not a stop.
             return next((a for a in actions if a.stop_type == StopType.no_stop), None)
 
-        # Price the station only once a stop there is actually on the table -- these are lookups
-        # against the live CPO/parking agent, not free.
+        # Price the station only once a stop there is actually on the table -- these are lookups against the live CPO/parking agent, not free.
         station_agent = self._station_agent(stop.station_id, stop.station_type)
         if station_agent is not None:
             stop.estimated_charging_price(station_agent, stop.station_type)
@@ -399,17 +397,8 @@ class BETPlanningControllerFarthestReachable(BETPlanningBase):
         has_parking = ((station_agent is not None and station_agent.n_parking_spots > 0)
                        or stop.station_type in (StationType.depot_parking, StationType.depot_cpo))
 
-        # Daily driving budget left on arrival. An onroute_full_break resets time_driving but never
-        # time_driving_total, so once this is short the 45-minute break cannot fix the day and only
-        # an overnight rest can -- offering it anyway just hands cost a 45-minute option to prefer
-        # over an 11-hour one, which it always will.
-        #
-        # This is a budget test, not a reachability test, and it has to be: with stations this dense
-        # the next one is usually minutes away, so "can I still reach station i+1 after this break"
-        # stays true right up to the limit and never forces the rest. Measured, twice: gating on
-        # _stop_has_reachable_followup left 23 daily-HOS strandings and gating on
-        # _action_reaches_next left 28, every one of them on an onroute break taken as the last
-        # break of the day (median daily driving 9.00 h and 8.71 h respectively).
+        # Daily driving budget left on arrival. An onroute_full_break resets time_driving but never time_driving_total, so once this is short the 45-minute break cannot fix the day and only an overnight rest can -- offering it anyway just hands cost a 45-minute option to prefer over an 11-hour one, which it always will.
+        # This is a budget test, not a reachability test, and it has to be: with stations this dense the next one is usually minutes away, so "can I still reach station i+1 after this break" stays true right up to the limit and never forces the rest.
         remaining_daily = (self.agent.pausing_regulation.driving_time_without_rest_max
                            - (hos.time_driving_total + stop.time_to_station))
         rest_required = remaining_daily <= self.agent.pausing_regulation.time_threshold_overnight_break
@@ -422,8 +411,7 @@ class BETPlanningControllerFarthestReachable(BETPlanningBase):
             soc_goal = (self.agent.soc_limits.soc_goal_charging_stop_overnight if break_type == BreakType.full_rest
                         else self.agent.soc_limits.soc_goal_charging_stop)
 
-            # ICE trucks never charge; they only ever take the rest-only variant, so they never
-            # occupy a charge point.
+            # ICE trucks never charge; they only ever take the rest-only variant, so they never occupy a charge point.
             charging_offered = False
             if not is_ice and stop.station_type in (StationType.public_cpo, StationType.depot_cpo):
                 preferred_charger = self.select_charger(station_id=stop.station_id, station_type=stop.station_type,
@@ -440,9 +428,7 @@ class BETPlanningControllerFarthestReachable(BETPlanningBase):
 
             # Resting at a station whose charger the truck could have used is NOT offered as an alternative to using it. base_policy does offer both and lets cost decide, but single_stop_cost has no SOC term, so a rest that buys no energy is unconditionally cheaper than the same break spent charging: the truck then only ever charges when the post-stop reachability guard rejects resting, i.e. once it is already down at the soc_min reserve.
             if has_parking and not charging_offered:
-                # select_charger returns ChargerType.none for rest_only, and soc_delta_recharged is
-                # 0.0: a rest stop plugs nothing in, and crediting it a top-up would let the rest of
-                # a full_tour_planning plan run off a battery that was never charged.
+                # select_charger returns ChargerType.none for rest_only, and soc_delta_recharged is 0.0: a rest stop plugs nothing in, and crediting it a top-up would let the rest of a full_tour_planning plan run off a battery that was never charged.
                 preferred_charger = self.select_charger(station_id=stop.station_id, station_type=stop.station_type,
                                                         stop_type=StopType.rest_only, break_type=break_type)
                 actions.append(StopAction(stop=stop, charger_type=preferred_charger, charger_id=-1, stop_start_time=-1.0,
