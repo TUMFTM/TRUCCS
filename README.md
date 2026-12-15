@@ -355,10 +355,10 @@ All three share the same handling of the two special cases: a segment flagged `n
 Vehicle and battery models are coupled by one quantity: the vehicle model ([`VehicleModelBase`](src/models/vehicle/vehicle_model_base.py)) turns the driving state into a power demand in W, and the battery model turns that power into a change of SOC (`battery_discharging`). Neither reads the other's parameters, so any `bet_vehicle_model` runs with any `battery_model`.
 
 <p align="center">
-  <img src="docs/figures/driving_segments.png" width="80%" alt="Segment-based driving over three time steps: speed, elevation and SOC over the route segments, the split of each time step into sub-steps at the segment boundaries, and a planned stop reached via separate detour legs." />
+  <img src="docs/figures/driving_segments.svg" width="80%" alt="Segment-based driving over three time steps: speed, elevation and SOC over the route segments, the split of each time step into sub-steps at the segment boundaries, and a planned stop reached via separate detour legs." />
 </p>
 
-*Segment-based driving.* Every route segment has a constant speed and gradient. A time step is split into sub-steps at the segment boundaries, in which distance, driving time and SOC change are accumulated. A step ends early at a planned stop, which is reached and left via separate detour legs, and the rest of the step is carried over to the following activity ([PDF](docs/figures/driving_segments.png)).
+*Segment-based driving.* Every route segment has a constant speed and gradient. A time step is split into sub-steps at the segment boundaries, in which distance, driving time and SOC change are accumulated. A step ends early at a planned stop, which is reached and left via separate detour legs, and the rest of the step is carried over to the following activity ([PDF](docs/figures/driving_segments.svg)).
 
 Each route segment $i$ has a length $\Delta s_i$, a driving time $\Delta \tau_i$ and an elevation difference $\Delta h_i$ from preprocessing, which give the segment speed and the road gradient:
 
@@ -412,10 +412,10 @@ Every wired strategy implements the same contract: `calc_charging_stops` returns
 | `heuristic` | [`BETPlanningControllerHeuristic`](src/agents/bet_agent/planning_model/planning_strategies/bet_planning_heuristic.py) | Research | Weighted-cost heuristic over candidate stops, scored with the `w_*` weights (see [Experimental planner parameters](#experimental-planner-parameters)). |
 
 <p align="center">
-  <img src="docs/figures/planning_route.png" width="80%" alt="Stop planning and driving along the predefined route: stop options along the route, the reachable range from SOC and driving time, the stop choice of the farthest reachable and the heuristic strategy, and the simulated and planned SOC along the route." />
+  <img src="docs/figures/planning_route.svg" width="80%" alt="Stop planning and driving along the predefined route: stop options along the route, the reachable range from SOC and driving time, the stop choice of the farthest reachable and the heuristic strategy, and the simulated and planned SOC along the route." />
 </p>
 
-*Stop planning and driving along the predefined route (schematic).* The route of a truck carries the charging sites and parking lots along it as stop options, each with its position and two detour legs. At the planning position, the SOC range and the driving time until the next break is due limit the reachable stop options. `farthest_reachable` skips a stop option as long as the next one is reachable; `heuristic` rates every feasible combination of stop option and break type (bars) and takes the cheapest one. Each plan holds the stops with their SOC targets and predicts the SOC up to the destination (dashed). The truck then drives the route in time steps (solid) and rechecks its plan every `charging_stop_replanning_frequency` ([PDF](docs/figures/planning_route.png)).
+*Stop planning and driving along the predefined route (schematic).* The route of a truck carries the charging sites and parking lots along it as stop options, each with its position and two detour legs. At the planning position, the SOC range and the driving time until the next break is due limit the reachable stop options. `farthest_reachable` skips a stop option as long as the next one is reachable; `heuristic` rates every feasible combination of stop option and break type (bars) and takes the cheapest one. Each plan holds the stops with their SOC targets and predicts the SOC up to the destination (dashed). The truck then drives the route in time steps (solid) and rechecks its plan every `charging_stop_replanning_frequency` ([PDF](docs/figures/planning_route.svg)).
 
 <h5>Common notation and stop cost</h5>
 
