@@ -9,15 +9,11 @@ __pycache__/
 .vscode/
 .idea/
 
-# macOS
-.DS_Store
-
 # Jupyter
 .ipynb_checkpoints/
 
 # Ignore development and testing scripts
 dev/
-src/agents/cpo_agent/cpo_reservation_optimizer_dev.py
 
 ## Ignore Python cache files
 cache/
@@ -30,7 +26,6 @@ outputs/
 ## Ignore any environment configuration files
 .env
 .env.local
-charging_network.txt
 
 ## Ignore data base
 data/initialization/
@@ -40,7 +35,7 @@ data/powertrain_properties/
 data/road_network/
 
 
-## Ignore Archieve
+## Ignore Archieves
 archive/
 
 ## Ignore graphhopper
