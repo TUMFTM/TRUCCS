@@ -26,7 +26,7 @@ tbd
 
 <h4>Licencing</h4>
 
-TRCI-Sim is licensed under the Apache 2.0 open source license.<br>
+TRUCCS is licensed under the Apache 2.0 open source license.<br>
 The full license text can be found in the LICENSE file in the root directory of the repository.
 
 </details>
