@@ -49,7 +49,7 @@ The simulation outputs detailed per-agent state logs (parquet) for downstream an
 The diagram below illustrates the full simulation pipeline, from raw input data through preprocessing and agent instantiation to the running simulation.
 
 <div align="center">
-  <img src="docs/software_scheme.svg" width="100%" alt="Software architecture diagram showing the preprocessing pipeline (CPO and BET population data, OSM road network, GraphHopper routing) feeding into the Mesa ABM simulation with BET, CPO, and PARKING agents." />
+  <img src="docs/figures/software_scheme.svg" width="100%" alt="Software architecture diagram showing the preprocessing pipeline (CPO and BET population data, OSM road network, GraphHopper routing) feeding into the Mesa ABM simulation with BET, CPO, and PARKING agents." />
 </div>
 
 The pipeline splits into two parallel preprocessing branches:
