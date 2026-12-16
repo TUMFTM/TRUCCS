@@ -136,7 +136,7 @@ The BET preprocessing routes trucks via GraphHopper using a custom profile (`cp_
 
 ```yaml
 graphhopper_url: 'http://localhost:8989'
-routing_profile: 'cp_truck_40t'    # or 'cp_truck_3_5t' for lighter vehicles
+routing_profile: 'cp_truck_40t'     # represents a tructor-trailer vehicle
 enable_elevation_data: true         # include road grade in the energy model
 n_workers_routing: 10               # parallel routing workers during preprocessing
 routing_batch_size: 500             # requests per batch call
@@ -186,10 +186,6 @@ Initialize BET agents. Requires a finished CPO (and Parking) parquet, the traffi
 ```bash
 python preprocessing/model_initialization_bet.py --config config/model_parameters.yaml
 ```
-
-<!-- Vehicle profiles are not assigned during preprocessing - `bet_list.parquet` holds tours without a vehicle profile. Which profile(s) are used, and the share of tours assigned to each, is configured on the simulation side via `vehicle_profile_shares` (e.g. `{man_etgx: 0.6, man_tgx: 0.4}`) and assigned per agent at simulation init - see [Configuration Reference](#configuration-reference).
-
-Multi-day simulations (`simulate_number_of_days > 1`) do not require a separate roster: at every 24h boundary the model reloads the same `bet_list` roster and spawns a fresh cohort with each agent's start time shifted to that day's date (original time-of-day preserved), repeating until `simulate_number_of_days` cohorts exist. `log_day_index` (1-based) picks which cohort's BET agents actually get their state/property logged - see [Multi-day simulation & logging](#simulation-architecture) below. -->
 
 <h4>3. Run Simulation</h4>
 
