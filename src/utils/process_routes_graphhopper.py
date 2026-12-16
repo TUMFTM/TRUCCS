@@ -201,8 +201,7 @@ def process_route_with_graphhopper(
     Returns:
         List of segments, where each segment is a list:
         [seg_idx, edge_id, cum_time_in, cum_time_out, cum_dist_in, cum_dist_out, elevation_in, elevation_out, stations]
-        Indices: 0=seg_idx, 1=edge_id, 2=cum_time_in(s), 3=cum_time_out(s), 4=cum_dist_in(m), 5=cum_dist_out(m), 
-                 6=elevation_in(m), 7=elevation_out(m), 8=stations
+        Indices: 0=seg_idx, 1=edge_id, 2=cum_time_in(s), 3=cum_time_out(s), 4=cum_dist_in(m), 5=cum_dist_out(m), 6=elevation_in(m), 7=elevation_out(m), 8=stations
     """
     if route_segments is None:
         return []
@@ -302,54 +301,6 @@ def process_route_with_graphhopper(
     
     return route_segments_info
 
-# def map_stations_to_segments(segments: Sequence[Sequence[Any]], stations: List[Any]):
-#     # build array of segment right-hand cumulative distances
-#     cum_out = np.array([seg[4] for seg in segments], dtype=float)  # cum_dist_out
-#     cum_in = np.array([seg[3] for seg in segments], dtype=float)   # cum_dist_in
-
-#     # ensure stations are numeric and sort by distance
-#     def get_d(st):
-#         d = st[3] if not isinstance(st, dict) else st.get('dist_along_route', None)
-#         return float(d) if d is not None else np.nan
-#     stations_sorted = sorted(stations, key=get_d)
-
-#     # prepare output copy of segments (shallow copy of lists)
-#     segs_out = [list(seg) for seg in segments]
-#     for i in range(len(segs_out)):
-#         if len(segs_out[i]) <= 11:
-#             segs_out[i] = segs_out[i] + [[]]  # ensure stations list exists
-
-#     # vectorized mapping using searchsorted
-#     dists = np.array([get_d(s) for s in stations_sorted], dtype=float)
-#     # index = first cum_out >= d  -> gives candidate segment
-#     idxs = np.searchsorted(cum_out, dists, side='right')
-#     # clamp indices to valid range
-#     idxs = np.clip(idxs, 0, len(segs_out)-1)
-
-#     for st, idx in zip(stations_sorted, idxs):
-#         d = get_d(st)
-#         seg = segs_out[idx]
-#         # check if d inside segment bounds, else skip or attach to nearest segment
-#         if seg[3] <= d <= seg[4]:
-#             span = seg[4] - seg[3]
-#             frac = (d - seg[3]) / span if span > 0 else 0.0
-#             time_span = seg[2] - seg[1]
-#             time_at = seg[1] + frac * time_span
-#             # create new station annotation (don't mutate original)
-#             if isinstance(st, dict):
-#                 new_st = dict(st)
-#                 new_st.update({'time_along_route_s': time_at, 'fraction_on_segment': frac})
-#             else:
-#                 new_st = list(st)
-#                 # ensure fields 4 and 5 exist
-#                 if len(new_st) <= 5:
-#                     new_st = new_st + [None] * (6 - len(new_st))
-#                 new_st[4] = time_at
-#                 new_st[5] = frac
-#             seg[11].append(new_st)
-
-#     return segs_out
-
 
 def map_stations_to_segments(segments, stations, station_type=StationType.public_cpo.value):
     """Map charging stations to route segments.
@@ -360,8 +311,7 @@ def map_stations_to_segments(segments, stations, station_type=StationType.public
 
     Indices 6/7 are the leg from the route to the station, 9/10 the leg back onto the route. They are asymmetric in general (exit and re-entry ramps differ).
 
-    `stations` is the candidate array from find_charging_stations_along_route:
-    [id, lon, lat, dist_along_route, detour_time, detour_distance, detour_time_back, detour_distance_back].
+    `stations` is the candidate array from find_charging_stations_along_route: [id, lon, lat, dist_along_route, detour_time, detour_distance, detour_time_back, detour_distance_back].
     """
     seg_idx = 0
     n = len(segments)
