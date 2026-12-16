@@ -618,6 +618,7 @@ class BETChargingReachabilitySimpleModel(BaseChargingReachability):
 
 
 class BETChargingReachabilityAccelerationModel(BaseChargingReachability):
+    ## Not validated and under construction, but for convenience already included here
     @_cached_scan
     def get_reachable_station(self, planning_start_route_state=None, planning_start_soc=None, planning_time_horizon=None, battery_energy=None, stop_predicate=None) -> None:
         """Simulate driving with full longitudinal dynamics and return all reachable charging stations.

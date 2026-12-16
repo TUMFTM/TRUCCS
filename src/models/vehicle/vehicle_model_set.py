@@ -29,8 +29,7 @@ class VehicleModelSet(Pluggable):
     movement_class = None
     reachability_class = None
     vehicle_model_class = None
-    # Whether the model reads the acceleration distribution of the vehicle profile
-    # (data_bet_acceleration_distribution), which main.py then loads.
+    # Whether the model reads the acceleration distribution of the vehicle profile (data_bet_acceleration_distribution), which main.py then loads.
     needs_acceleration_distribution = False
 
 
@@ -49,6 +48,7 @@ class VehicleModelSetSimple(VehicleModelSet):
 
 
 class VehicleModelSetAcceleration(VehicleModelSet):
+    # Not validated and usable yet, but the classes are implemented and selectable.
     name = 'vehicle_model_acc'
     movement_class = BETMovementAccelerationModel
     reachability_class = BETChargingReachabilityAccelerationModel
