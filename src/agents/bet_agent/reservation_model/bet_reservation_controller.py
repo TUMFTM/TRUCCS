@@ -16,17 +16,11 @@ from utils.enums import (BreakType, ChargeStopPlanning, ChargerType, CPReservati
 class BETReservationController(BETReservationBase):
     """Reservation controller with optional parking lot reservation support.
 
-    In full_tour_planning mode, parking stops advance the planning horizon rather
-    than terminating it, so the tour continues to be planned beyond the rest stop.
+    In full_tour_planning mode, parking stops advance the planning horizon rather than terminating it, so the tour continues to be planned beyond the rest stop.
 
-    If cost_aware_reservation is True, BETPlanningControllerHeuristic.compute_costs runs a dual cost
-    calculation per charging stop candidate (with vs. without a reservation) and records the decision on
-    StopAction.reservation_requested. This controller then skips the CPO reservation handshake for stops
-    where the no-reservation branch won cheaper, booking them as an unreserved arrival instead. When False
-    (the default), charging stops are always reserved, matching the original behavior.
+    If cost_aware_reservation is True, BETPlanningControllerHeuristic.compute_costs runs a dual cost calculation per charging stop candidate (with vs. without a reservation) and records the decision on StopAction.reservation_requested. This controller then skips the CPO reservation handshake for stops where the no-reservation branch won cheaper, booking them as an unreserved arrival instead. When False (the default), charging stops are always reserved, matching the original behavior.
 
-    This class is bet_booking_logic 'reservation_simple'; BETReservationControllerCostAware at
-    the end of this file is 'reservation_cost_aware'.
+    This class is bet_booking_logic 'reservation_simple'; BETReservationControllerCostAware at the end of this file is 'reservation_cost_aware'.
     """
     name = 'reservation_simple'
 
@@ -51,8 +45,7 @@ class BETReservationController(BETReservationBase):
                            cached_charging_stops=None):
         """Manage the reservation process for the next charging stop, including parking lot reservations if enabled.
 
-        `cached_charging_stops` is part of the BETReservationBase contract and ignored here: a
-        negotiation re-solves the tour around the offers it receives anyway."""
+        `cached_charging_stops` is part of the BETReservationBase contract and ignored here: a negotiation re-solves the tour around the offers it receives anyway."""
         # Resume path: one or more batch-scheduling CPOs owe this truck a quote. _quote_candidates
         # sent every candidate's request in the same tick and yielded once for all of them, so the
         # answers are collected here until every expected CPO has replied or the yield timer has
@@ -105,10 +98,8 @@ class BETReservationController(BETReservationBase):
             pass  # completed without needing to wait
 
     def _start_flexibility(self):
-        """[earlier, later] in seconds (earlier <= 0 <= later): how far the tour START may still be
-        moved to meet the window of the stop being booked right now.
-        start_time_flexibility is the freedom to leave the depot a little earlier or later than
-        scheduled.
+        """[earlier, later] in seconds (earlier <= 0 <= later): how far the tour START may still be moved to meet the window of the stop being booked right now.
+        start_time_flexibility is the freedom to leave the depot a little earlier or later than scheduled.
         """
         agent = self.agent
         if agent.activity != BETActivity.waiting_for_start or agent.charging_stops_route:
@@ -122,10 +113,7 @@ class BETReservationController(BETReservationBase):
         return [earlier, later]
 
     def _shift_tour_start(self, start_time_diff) -> None:
-        """Move the tour start by the offset between a confirmed window and the ETA it was requested
-        for, as far as _start_flexibility allows. A window that starts later than the flexibility
-        covers is met by leaving as late as allowed and waiting the rest at the station, nothing is
-        shifted for a truck that is already under way or for a later stop of the tour."""
+        """Move the tour start by the offset between a confirmed window and the ETA it was requested for, as far as _start_flexibility allows. A window that starts later than the flexibility covers is met by leaving as late as allowed and waiting the rest at the station, nothing is shifted for a truck that is already under way or for a later stop of the tour."""
         if not start_time_diff:
             return
         earlier, later = self._start_flexibility()

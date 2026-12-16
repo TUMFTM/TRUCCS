@@ -421,7 +421,7 @@ _TOUR_SHARED_COLORS = {'soc': '#0065BD', 'charging_power': '#A2AD00', 'velocity'
 
 
 # short quantity names for the merged axis' label, one line each
-_TOUR_SHARED_NAMES = {'soc': 'SOC', 'power': 'Power', 'velocity': 'Velocity', 'clock': 'Driving time',
+_TOUR_SHARED_NAMES = {'soc': 'State of charge', 'power': 'Power', 'velocity': 'Velocity', 'clock': 'Driving time',
                       'elevation': 'Elevation', 'distance': 'Distance'}
 
 
@@ -493,11 +493,12 @@ def _profile_x_limits(x_limits, key, time_axis, x_lo, x_hi):
     return x_lo, x_hi
 
 
-def _profile_time_ticks(ax, tick_step, x_lo, x_hi):
+def _profile_time_ticks(ax, tick_step, x_lo, x_hi, full_time=False):
     """Hour-of-day ticks on an x-axis in hours. Ticks follow the visible range, so zooming in
     the matplotlib window refines them: the largest step (4 h ... 30 s) that still gives about
     6 or more ticks; the unzoomed view keeps tick_step. Labels are the hour of day, with
-    minutes / seconds once the step needs them. With a shared x-axis one call serves every panel."""
+    minutes / seconds once the step needs them; full_time writes whole hours as HH:MM too.
+    With a shared x-axis one call serves every panel."""
     steps_h = [4, 2, 1, 0.5, 0.25, 1 / 6, 1 / 12, 1 / 30, 1 / 60, 1 / 120]
     full_span = x_hi - x_lo
 
@@ -509,7 +510,7 @@ def _profile_time_ticks(ax, tick_step, x_lo, x_hi):
         def _label(h, _pos):
             seconds = int(round(h * 3600))
             hh, mm, ss = (seconds // 3600) % 24, (seconds // 60) % 60, seconds % 60
-            if step >= 1 and float(step).is_integer():      # whole hours need no minutes
+            if not full_time and step >= 1 and float(step).is_integer():     # whole hours need no minutes
                 return f"{hh:02d}"
             return f"{hh:02d}:{mm:02d}" if step >= 1 / 60 else f"{hh:02d}:{mm:02d}:{ss:02d}"
 
@@ -518,6 +519,47 @@ def _profile_time_ticks(ax, tick_step, x_lo, x_hi):
 
     _retick(ax)
     ax.callbacks.connect('xlim_changed', _retick)
+
+
+def _profile_x_format(pa, prefix):
+    """Checked x-axis formatting keys of a profile plot (<prefix>_x_tick_format, _x_tick_rotation,
+    _x_grid, _x_minor_ticks, _x_minor_grid), with the defaults for the keys left out."""
+    tick_format = pa.get(f'{prefix}_x_tick_format') or 'HH'
+    if tick_format not in ('HH', 'HH:MM'):
+        raise ValueError(f"{prefix}_x_tick_format must be 'HH' or 'HH:MM', got {tick_format!r}")
+    rotation = pa.get(f'{prefix}_x_tick_rotation') or 0
+    if isinstance(rotation, bool) or not isinstance(rotation, (int, float)) or not 0 <= rotation <= 90:
+        raise ValueError(f"{prefix}_x_tick_rotation must be an angle from 0 to 90 degrees, got {rotation!r}")
+    grids = {}
+    for key in ('x_grid', 'x_minor_grid'):
+        grids[key] = pa.get(f'{prefix}_{key}') or False
+        if not isinstance(grids[key], bool):
+            raise ValueError(f"{prefix}_{key} must be true or false, got {grids[key]!r}")
+    minor_ticks = pa.get(f'{prefix}_x_minor_ticks') or 0
+    if isinstance(minor_ticks, bool) or not isinstance(minor_ticks, int) or minor_ticks < 0:
+        raise ValueError(f"{prefix}_x_minor_ticks must be a whole number >= 0 (0 / ~ = none), got {minor_ticks!r}")
+    return {'full_time': tick_format == 'HH:MM', 'rotation': float(rotation), 'grid': grids['x_grid'],
+            'minor_ticks': minor_ticks, 'minor_grid': grids['x_minor_grid']}
+
+
+def _profile_x_apply(axes, x_format, widths):
+    """Applies _profile_x_format to the panels (axes: top to bottom, x shared): a light vertical
+    line at every labeled x tick, short unlabeled tick marks between two ticks (they follow the
+    labeled ticks, also when the view is zoomed) with or without their own line, and the tick
+    labels of the bottom panel turned by an angle, their end at the tick."""
+    line = dict(linestyle='--', linewidth=widths['grid'], alpha=0.6, zorder=1)
+    for ax in axes:
+        if x_format['grid']:
+            ax.grid(True, axis='x', which='major', **line)
+        if x_format['minor_ticks']:
+            ax.xaxis.set_minor_locator(matplotlib.ticker.AutoMinorLocator(x_format['minor_ticks'] + 1))
+            if widths.get('axes') is not None:
+                ax.tick_params(axis='x', which='minor', width=widths['axes'])
+            if x_format['minor_grid']:
+                ax.grid(True, axis='x', which='minor', **line)
+    if x_format['rotation']:
+        axes[-1].tick_params(axis='x', labelrotation=x_format['rotation'])
+        plt.setp(axes[-1].get_xticklabels(), ha='center' if x_format['rotation'] == 90 else 'right', rotation_mode='anchor')
 
 
 def _profile_auto_time_step(span):
@@ -661,13 +703,24 @@ def plot_bet_tour_profiles(params=None, params_analysis=None):
                                     velocity and the two driving times)
       tour_profiles_shared_axis_kpis: KPIs drawn on ONE 0-1 y-axis, each scaled by a power of
                                     ten named in the axis label (default: none, one axis per unit)
+      tour_profiles_shared_axis_scale: optional {unit: divisor} for the merged axis, in place of the
+                                    automatic power of ten; units: soc, power, velocity, clock,
+                                    elevation, distance
       tour_profiles_phases:         list of driving, charging, queueing, break (default: all)
       tour_profiles_x_axis:         'time' (default) or 'distance'
       tour_profiles_x_limits:       optional [start, end] of the x-axis, 'HH:MM' / hours or km
       tour_profiles_x_tick_step:    optional tick spacing of the unzoomed view, in hours or km
+      tour_profiles_x_tick_format:  'HH' (default) or 'HH:MM' for the time axis
+      tour_profiles_x_tick_rotation: optional angle of the x tick labels in degrees (default 0)
+      tour_profiles_x_grid:         true = light vertical line at every x tick (default false)
+      tour_profiles_x_minor_ticks:  optional number of unlabeled tick marks between two x ticks
+      tour_profiles_x_minor_grid:   true = the light vertical line at those in-between ticks too
       tour_profiles_y_limits:       optional {axis: [lower, upper]}, either may be ~; axes: shared
                                     (the merged 0-1 axis), soc, power, velocity, clock, elevation, distance
       tour_profiles_y_tick_step:    optional {axis: tick spacing}, same axes
+      tour_profiles_y_labels:       optional {axis: text} in place of the default axis description
+      tour_profiles_y_minor_ticks:  optional {axis: number of unlabeled tick marks between two y ticks}
+      tour_profiles_y_minor_grid:   true = light horizontal line at the in-between ticks of the left axis
       tour_profiles_figure_size_mm: optional [width, height]; height ~ = automatic. Set = exported
                                     at exactly this size, e.g. [190, ~] for both columns of a
                                     double-column page
@@ -700,14 +753,22 @@ def plot_bet_tour_profiles(params=None, params_analysis=None):
     unknown = [k for k in kpis if k not in _TOUR_KPIS]
     if unknown:
         raise ValueError(f"tour_profiles_kpis: unknown KPIs {unknown}. Valid: {list(_TOUR_KPIS)}")
-    # KPIs merged on one y-axis; only selected KPIs count, and one KPI alone is not a merge
+    # KPIs merged on one y-axis; only selected KPIs count, and KPIs of one unit alone (a single
+    # KPI, or just the two driving times) are not a merge: they keep the axis of their unit
     shared_kpis = pa.get('tour_profiles_shared_axis_kpis') or []
     unknown = [k for k in shared_kpis if k not in _TOUR_KPIS]
     if unknown:
         raise ValueError(f"tour_profiles_shared_axis_kpis: unknown KPIs {unknown}. Valid: {list(_TOUR_KPIS)}")
     shared_kpis = [k for k in kpis if k in shared_kpis]
-    if len(shared_kpis) < 2:
+    if len({_TOUR_KPIS[k][0] for k in shared_kpis}) < 2:
         shared_kpis = []
+    # Divisor per unit on the merged axis; units left out keep the automatic power of ten.
+    shared_scale = pa.get('tour_profiles_shared_axis_scale') or {}
+    if not isinstance(shared_scale, dict) or set(shared_scale) - set(_TOUR_AXES):
+        raise ValueError(f"tour_profiles_shared_axis_scale must be a mapping with the keys {list(_TOUR_AXES)}, got {shared_scale}")
+    for name, divisor in shared_scale.items():
+        if divisor is not None and (isinstance(divisor, bool) or not isinstance(divisor, (int, float)) or divisor <= 0):
+            raise ValueError(f"tour_profiles_shared_axis_scale.{name} must be a positive number (or ~ = automatic), got {divisor!r}")
     # Font sizes in pt; keys left out keep the defaults.
     fonts = {'axis_label': 10, 'ticks': 9, 'legend': 8, 'title': 10}
     given = pa.get('tour_profiles_font_sizes') or {}
@@ -824,7 +885,7 @@ def plot_bet_tour_profiles(params=None, params_analysis=None):
     })
     # y-axes in the order their first KPI is listed. KPIs in tour_profiles_shared_axis_kpis are
     # merged on one 0-1 axis, each scaled by the power of ten that fits it (named in the
-    # axis label, e.g. SOC in 10^2 %, driving time in 10^1 h, power in 10^3 kW); the others
+    # axis label, e.g. State of charge in 10^2 %, driving time in 10^1 h, power in 10^3 kW); the others
     # keep the axis of their unit.
     axis_of = {k: 'shared' if k in shared_kpis else _TOUR_KPIS[k][0] for k in kpis}
     axis_order = list(dict.fromkeys(axis_of[k] for k in kpis))
@@ -865,17 +926,36 @@ def plot_bet_tour_profiles(params=None, params_analysis=None):
             # nominal maximum of the unit (fixed axis limit, else the data), brought to <= 1
             top = _TOUR_AXES[unit_axis][2] or max(tour[2][k].max() for tour in tours for k in members)
             exponent = int(np.ceil(np.log10(max(top, 1e-9))))
+            # tour_profiles_shared_axis_scale: the divisor of this unit, in place of the power of ten
+            divisor = float(shared_scale.get(unit_axis) or 10.0 ** exponent)
             for tour in tours:
                 for k in members:
-                    tour[2][k] = tour[2][k] / 10.0 ** exponent
+                    tour[2][k] = tour[2][k] / divisor
             unit = _TOUR_AXES[unit_axis][0].split(' in ')[1]
-            parts.append(f"{_TOUR_SHARED_NAMES[unit_axis]} in {unit}" if exponent == 0
-                         else f"{_TOUR_SHARED_NAMES[unit_axis]} in $10^{{{exponent}}}$ {unit}")
+            exponent = np.log10(divisor)
+            if divisor == 1.0:
+                factor = ''
+            elif abs(exponent - round(exponent)) < 1e-9:
+                factor = f"$10^{{{int(round(exponent))}}}$ "
+            else:
+                factor = f"{divisor:g} "
+            parts.append(f"{_TOUR_SHARED_NAMES[unit_axis]} in {factor}{unit}")
             # the line of a quantity takes the axis_color of its first KPI that sets one
             shared_line_colors.append(next((kpi_styles[k]['axis_color'] for k in kpis if k in members
                                             and (kpi_styles.get(k) or {}).get('axis_color') is not None), 'black'))
         # one quantity per line: the label has to fit the height of a single panel
         axis_label['shared'] = '\n'.join(parts)
+    # tour_profiles_y_labels: {axis: text} replaces the description of a y-axis. On the merged
+    # axis the lines keep their colors only if the text has one line per merged quantity.
+    y_labels = pa.get('tour_profiles_y_labels') or {}
+    if not isinstance(y_labels, dict) or set(y_labels) - ({'shared'} | set(_TOUR_AXES)):
+        raise ValueError(f"tour_profiles_y_labels must be a mapping with the keys {['shared'] + list(_TOUR_AXES)}, got {y_labels}")
+    for name, text in y_labels.items():
+        if text is None or name not in axis_label:
+            continue
+        axis_label[name] = str(text)
+        if name == 'shared' and len(str(text).split('\n')) != len(shared_line_colors):
+            shared_line_colors = []
     axis_top = {name: 1.0 if name == 'shared' else _TOUR_AXES[name][2] for name in axis_order}
     if 'power' in axis_order:
         axis_top['power'] = max(max(tour[2]['charging_power'].max(), 100.0) for tour in tours) * 1.08
@@ -907,6 +987,15 @@ def plot_bet_tour_profiles(params=None, params_analysis=None):
     for name, step in y_tick_step.items():
         if step is not None and not (isinstance(step, (int, float)) and not isinstance(step, bool) and step > 0):
             raise ValueError(f"tour_profiles_y_tick_step.{name} must be a positive number (or ~ = automatic), got {step!r}")
+    y_minor_ticks = pa.get('tour_profiles_y_minor_ticks') or {}
+    if not isinstance(y_minor_ticks, dict) or set(y_minor_ticks) - set(valid_axes):
+        raise ValueError(f"tour_profiles_y_minor_ticks must be a mapping with the keys {valid_axes}, got {y_minor_ticks}")
+    for name, count in y_minor_ticks.items():
+        if count is not None and (isinstance(count, bool) or not isinstance(count, int) or count < 0):
+            raise ValueError(f"tour_profiles_y_minor_ticks.{name} must be a whole number >= 0 (0 / ~ = none), got {count!r}")
+    y_minor_grid = pa.get('tour_profiles_y_minor_grid') or False
+    if not isinstance(y_minor_grid, bool):
+        raise ValueError(f"tour_profiles_y_minor_grid must be true or false, got {y_minor_grid!r}")
     stop_phases = [p for p in ('charging', 'queueing', 'break') if p in phases_shown]
     if x_axis == 'time':
         x_lo = min(tour[1][0] for tour in tours) - 0.25
@@ -918,6 +1007,7 @@ def plot_bet_tour_profiles(params=None, params_analysis=None):
     # time 'HH:MM' or hours as a number on the departure day's axis (25.5 = 01:30 the next
     # day); a clock time earlier than the start means the following day. Over distance: km.
     x_lo, x_hi = _profile_x_limits(pa.get('tour_profiles_x_limits'), 'tour_profiles_x_limits', x_axis == 'time', x_lo, x_hi)
+    x_format = _profile_x_format(pa, 'tour_profiles')
     # tour_profiles_x_tick_step: tick spacing of the unzoomed view, in hours or km (~ = automatic)
     step_given = pa.get('tour_profiles_x_tick_step')
     if step_given is not None and not (isinstance(step_given, (int, float)) and step_given > 0):
@@ -958,6 +1048,10 @@ def plot_bet_tour_profiles(params=None, params_analysis=None):
             axis.set_ylim(axis_bottom[name], axis_top[name])
             if y_tick_step.get(name) is not None:
                 axis.yaxis.set_major_locator(MultipleLocator(float(y_tick_step[name])))
+            # tour_profiles_y_minor_ticks: short unlabeled tick marks between two y ticks
+            if y_minor_ticks.get(name):
+                axis.yaxis.set_minor_locator(matplotlib.ticker.AutoMinorLocator(y_minor_ticks[name] + 1))
+                axis.tick_params(axis='y', which='minor', width=widths['axes'])
             # the merged axis' label has one line per quantity, so it is set a little smaller
             axis.set_ylabel(axis_label[name], color=axis_color[name],
                             fontsize=(0.85 if name == 'shared' else 1.0) * fonts['axis_label'])
@@ -997,10 +1091,12 @@ def plot_bet_tour_profiles(params=None, params_analysis=None):
                                  transform=top.get_xaxis_transform(), clip_on=False, zorder=20)
         ax.set_title(label, fontsize=fonts['title'], loc='left')
         ax.grid(True, axis='y', linestyle='--', linewidth=widths['grid'], alpha=0.6, zorder=1)
+        if y_minor_grid:    # tour_profiles_y_minor_grid: the light line at the in-between y ticks too
+            ax.grid(True, axis='y', which='minor', linestyle='--', linewidth=widths['grid'], alpha=0.6, zorder=1)
     axes[-1].set_xlim(x_lo, x_hi)
     if x_axis == 'time':
-        _profile_time_ticks(axes[-1], tick_step, x_lo, x_hi)
-        axes[-1].set_xlabel('Hour of day')
+        _profile_time_ticks(axes[-1], tick_step, x_lo, x_hi, full_time=x_format['full_time'])
+        axes[-1].set_xlabel('Time of day' if x_format['full_time'] else 'Hour of day')
         phase_handles = [Patch(facecolor=band_color[p], label=phase_label[p]) for p in phases_shown]
     else:
         if step_given:
@@ -1018,6 +1114,8 @@ def plot_bet_tour_profiles(params=None, params_analysis=None):
                             else 'Distance driven on the route in km')
         phase_handles = [Line2D([0], [0], marker='s', markersize=4.5, linestyle='none', color=marker_color[p],
                                 label=f"{phase_label[p]} at the stop") for p in stop_phases]
+
+    _profile_x_apply(axes, x_format, widths)
 
     kpi_handles = {k: Line2D([0], [0], color=kpi_color[k], linewidth=widths['kpis'], linestyle=kpi_linestyle[k],
                              label=(kpi_styles.get(k) or {}).get('label') or _TOUR_KPIS[k][3]) for k in kpis}
@@ -1228,6 +1326,8 @@ def plot_cpo_profiles(params=None, params_analysis=None):
                                    this order, the first listed on top
       cpo_profiles_x_limits:       optional [start, end] of the x-axis, 'HH:MM' or hours
       cpo_profiles_x_tick_step:    optional tick spacing of the unzoomed view in hours
+      cpo_profiles_x_tick_format, _x_tick_rotation, _x_grid, _x_minor_ticks, _x_minor_grid:
+                                   x-axis formatting, as the tour_profiles_ keys of the same name
       cpo_profiles_figure_size_mm: optional [width, height]; height ~ = automatic. Set = exported
                                    at exactly this size
       cpo_profiles_plot_window_mm: optional {left, width, height} of a panel's plot window in mm
@@ -1492,8 +1592,10 @@ def plot_cpo_profiles(params=None, params_analysis=None):
         ax.set_title(label, fontsize=fonts['title'], loc='left')
         ax.grid(True, axis='y', linestyle='--', linewidth=widths['grid'], alpha=0.6, zorder=1)
     axes[-1].set_xlim(x_lo, x_hi)
-    _profile_time_ticks(axes[-1], tick_step, x_lo, x_hi)
-    axes[-1].set_xlabel('Hour of day')
+    x_format = _profile_x_format(pa, 'cpo_profiles')
+    _profile_time_ticks(axes[-1], tick_step, x_lo, x_hi, full_time=x_format['full_time'])
+    axes[-1].set_xlabel('Time of day' if x_format['full_time'] else 'Hour of day')
+    _profile_x_apply(axes, x_format, widths)
 
     legend_entries = {k: Patch(facecolor=kpi_color[k], label=kpi_label[k]) if k in area_kpis else
                          Line2D([0], [0], color=kpi_color[k], linewidth=widths['kpis'], linestyle=kpi_linestyle[k],
