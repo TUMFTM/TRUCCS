@@ -16,8 +16,7 @@ from models.vehicle.vehicle_model_set import VehicleModelSet
 
 _REQUIRED = object()
 
-# (config key, base class holding the registry, value used when the key is missing,
-#  values that are valid without being a module)
+# (config key, base class holding the registry, value used when the key is missing, values that are valid without being a module)
 MODULE_SELECTION = (
     ('bet_planning_logic', BETPlanningBase, _REQUIRED, ()),
     ('bet_behavior_model', BehaviorModelBase, 'planner_default', ('planner_default',)),
@@ -33,8 +32,7 @@ MODULE_SELECTION = (
 
 
 def validate_module_selection(config) -> None:
-    """Raise a ValueError naming the key and the available modules for every selection key whose
-    value is neither a registered module nor one of the key's other valid values."""
+    """Raise a ValueError naming the key and the available modules for every selection key whose value is neither a registered module nor one of the key's other valid values."""
     for key, base, default, other_values in MODULE_SELECTION:
         if default is _REQUIRED and key not in config:
             raise ValueError(f"The configuration has no {key}. Available: {base.registry.names()}")
@@ -46,25 +44,34 @@ def validate_module_selection(config) -> None:
             available = [v for v in other_values if v is not None] + names
             raise ValueError(
                 f"{key} is {value!r}, which is not a module in src/{base.registry.folder}. Available: {available}")
-    validate_batch_scheduling_timer(config)
+    validate_reservation_timers(config)
 
 
-def validate_batch_scheduling_timer(config) -> None:
-    """A CPO reservation controller that declares schedules_in_batches answers after its
-    collection window (time_collect_reservations), so the reservation_yield_timer of a reserving
-    truck has to cover at least one window -- a shorter timer makes every truck give up before any
-    batch answer can arrive, so no reservation would ever be made and nothing would fail visibly."""
+def _is_number(value) -> bool:
+    """Return True if value is an int or float, but not a bool."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def validate_reservation_timers(config) -> None:
+    """Check the timer settings of the reservation system.
+
+    Nothing is checked with bet_booking_logic 'no_reservation'. Otherwise reservation_yield_timer must be positive. If the selected CPO controller schedules in batches, time_collect_reservations must be positive too and no longer than the yield timer, since a truck would otherwise stop waiting before any batch answer arrives.
+
+    Raises:
+        ValueError: If one of the timers is invalid.
+    """
     if config.get('bet_booking_logic', 'no_reservation') == 'no_reservation':
         return
+    timer = config.get('reservation_yield_timer', 10.0)
+    if not _is_number(timer) or not timer > 0.0:
+        raise ValueError(f"reservation_yield_timer must be a positive number [min], got {timer!r}.")
     cpo_logic = config.get('cpo_booking_logic', 'no_reservation')
     if cpo_logic == 'no_reservation' or not CPOReservationController.registry.get(cpo_logic).schedules_in_batches:
         return
     collect = config.get('time_collect_reservations', 5.0)
     if not _is_number(collect) or not collect > 0.0:
         raise ValueError(f"time_collect_reservations must be a positive number [min], got {collect!r}.")
-    timer = config.get('reservation_yield_timer', 10.0)
-    # A timer that is not a positive number is reported by utils.config_validation
-    if _is_number(timer) and float(timer) < float(collect):
+    if float(timer) < float(collect):
         raise ValueError(
             f"reservation_yield_timer ({timer} min) must be at least time_collect_reservations "
             f"({collect} min) under cpo_booking_logic {cpo_logic!r}, which schedules in batches, or "

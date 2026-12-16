@@ -24,7 +24,6 @@ from utils.enums import BETActivity, BETActivityGoal
 from utils.enums import BETActivity
 
 from utils import logger
-from utils.config_validation import validate_reservation_config
 from utils.module_selection import validate_module_selection
 from agents.bet_agent.bet_config import BETConfig
 from agents.cpo_agent.cpo_config import CPOConfig
@@ -49,7 +48,6 @@ class Charging_Market(Model): #ModelDF):
         self.movement = movement
         # Fail before the (slow) list loading if a selected module does not exist or the reservation block is inconsistent.
         validate_module_selection(config)
-        validate_reservation_config(config)
 
         # Load the initialization files
         # cpo_list = pd.read_csv(config['cpo_list'])
