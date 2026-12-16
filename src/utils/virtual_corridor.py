@@ -1,52 +1,10 @@
 """Virtual charging corridor beyond the simulation-area boundary.
 
-Why this exists
----------------
-A third of the tours in the population cross the German border (35 % enter from abroad, 34 %
-leave). Their routes are cut at the border, so for the planners the exit node used to be the end
-of the world: a truck only had to arrive there above ``soc_exit`` with legal driving clocks, and
-whatever break or charge it would have needed a few kilometres further on never existed. Measured
-on the itec_full_paper batch this produced a systematic utilization gradient -- 0.32 mean plug
-occupancy within 25 km of the border against 0.75 in the interior -- carried almost entirely by
-missing full rests: 80 % of the stops exiting trucks made within 100 km of the border were
-no-break top-ups to reach soc_exit, their rest happened abroad and unsimulated. Not a traffic
-effect (passes per plug and stops per pass are flat with border distance), a truncation effect.
+Routes of cross-border tours are cut at the border. Without the corridor the exit node is the end of the plan, so the breaks and charges a truck needs shortly after the border are never planned and stations near the border are underused. The corridor adds uncapacitated virtual stations at a fixed spacing beyond the border (and before it for entering trucks), following the assumption of Speth et al. (2025, Transp. Res. A 193, 104383). The chain is cut after ``virtual_corridor_max_driving_time_h`` of driving.
 
-The corridor replaces the hard cut with the assumption Speth et al. (2025, Transp. Res. A 193,
-104383) make for the same reason ("otherwise the infrastructure in the transit country Germany is
-overestimated"): uncapacitated charging opportunities exist outside Germany, and a cross-border
-tour is planned up to the first of them rather than up to the border. Here they are synthetic
-station rows at a fixed spacing along the truck's straight-line continuation, the first one a
-full spacing beyond the border (so the real border stations keep their catchment; Speth et al.
-2022 instead place a location 25 km before and after the border for a 50 km network), and the
-chain is cut after
-``virtual_corridor_max_driving_time_h`` of driving -- by default the maximum consecutive driving
-time, because every break the German network could plausibly absorb falls inside that window and
-4.5 h at highway speed is also about one battery cycle.
+A virtual station is a row in the planner's station list of type ``StationType.public_cpo`` with an id below ``VIRTUAL_STATION_ID_BASE``. Planners resolve it to the shared :class:`VirtualStation` object, which provides the CPO attributes they read (plug counts, powers, prices, waiting times) from the config. Virtual stops are only planned, never executed: the truck leaves the simulation at its route end first.
 
-What a virtual station is
--------------------------
-A row in the planner's station list with ``StationType.public_cpo`` and a sentinel id below
-``VIRTUAL_STATION_ID_BASE``. Every planner resolves station rows to a live CPO agent through a
-``_station_agent``-style lookup; for a virtual id that lookup returns the one shared
-:class:`VirtualStation` object below, which exposes the attributes the planners read off a CPO
-(plug counts, powers, prices, waiting times, parking spots, charger-usage flags) with
-"uncapacitated, no queue" values from config. Keeping the type ``public_cpo`` means none of the
-station-type branches in the planners change; keeping the id negative means every execution-side
-guard (``station_id <= 0`` in bet_agent.py, the reservation controller) already treats it as
-"nothing to book, nothing to plug into". A virtual stop is never executed: its ``seg_idx`` is one
-past the last real route segment, so the movement model can never match it, and the truck
-reaches its route end -- and leaves the simulation -- first. Only the *plan* changes.
-
-The terminal row
-----------------
-A planner needs a terminal row to return a complete plan. With the corridor on, a cross-border tour
-ends either at the foreign destination (when it lies inside the driving-time window) or at the
-window's cut point. Both are typed ``depot_cpo``: with destination charging enabled its SOC floor
-is ``soc_min``, which is the intended "open end" -- the truck may reach the cut point nearly
-empty and with its clocks anywhere below the limits, because by assumption the next virtual
-charger is at most a spacing further. ``soc_exit`` is therefore not applied on corridor tours;
-what the truck holds at the physical border is whatever gets it to its next stop abroad.
+The plan of a corridor tour ends at the foreign destination or at the cut point of the chain. Both are typed ``depot_cpo``, so ``soc_exit`` is not applied on these tours.
 """
 from __future__ import annotations
 
@@ -74,13 +32,17 @@ _PERCENTILE_RE = re.compile(r'^p(\d+(?:\.\d+)?)$')
 
 
 def parse_virtual_waiting_time(value):
-    """Parse ``virtual_corridor_waiting_time`` into ``(fixed_s, percentile, is_mean)``.
+    """Parse the config value ``virtual_corridor_waiting_time``.
 
-    * a number, or ``[CCS, MCS, LPC]`` -> fixed wait in minutes: ``fixed_s`` is the [s] array;
-    * ``'mean'`` -> the real network's mean published wait per charger type at planning time;
-    * ``'p<q>'`` (e.g. ``'p75'``, ``'p90.5'``) -> the q-th percentile of those waits;
-    * ``None`` -> ``WAITING_TIME_DEFAULT``.
-    Exactly one of the three results is set (``fixed_s`` array, ``percentile`` float, ``is_mean``)."""
+    Args:
+        value: A number or a list ``[CCS, MCS, LPC]`` for a fixed wait in minutes, ``'mean'`` for the mean published wait of the real network, ``'p<q>'`` (e.g. ``'p75'``) for its q-th percentile, or None for ``WAITING_TIME_DEFAULT``.
+
+    Returns:
+        A tuple ``(fixed_s, percentile, is_mean)`` of which exactly one is set: the fixed waits in seconds as an array of three, the percentile as a float, or True for the mean.
+
+    Raises:
+        ValueError: If the value has none of the accepted forms.
+    """
     if value is None:
         value = WAITING_TIME_DEFAULT
     if isinstance(value, str):
@@ -106,7 +68,7 @@ def parse_virtual_waiting_time(value):
 
 
 def is_virtual_station_id(station_id) -> bool:
-    """True for the sentinel ids of virtual corridor stations."""
+    """Return True if ``station_id`` is the id of a virtual corridor station."""
     try:
         return int(station_id) <= VIRTUAL_STATION_ID_BASE
     except (TypeError, ValueError):
@@ -114,13 +76,20 @@ def is_virtual_station_id(station_id) -> bool:
 
 
 def virtual_station_id(k: int) -> int:
-    """Sentinel id of the k-th (1-based) virtual station along a corridor."""
+    """Return the id of the k-th virtual station of a corridor (k starts at 1)."""
     return VIRTUAL_STATION_ID_BASE - int(k)
 
 
 @dataclass(frozen=True)
 class CorridorSettings:
-    """Run-wide corridor parameters, parsed once from the config (see model_parameters.yaml)."""
+    """Corridor parameters of a run, parsed once from the config.
+
+    Attributes:
+        after_exit: Plan past the exit node over virtual stations.
+        before_entry: Plan the last driving day before entry over virtual stations.
+        spacing_m: Distance between virtual stations in metres.
+        max_driving_time_s: Driving time after which the corridor is cut, in seconds.
+    """
     after_exit: bool
     before_entry: bool
     spacing_m: float
@@ -128,11 +97,20 @@ class CorridorSettings:
 
     @property
     def enabled(self) -> bool:
+        """True if the corridor is active on at least one side."""
         return self.after_exit or self.before_entry
 
     @classmethod
     def from_config(cls, config) -> "CorridorSettings | None":
-        """None when both sides are switched off, so callers can test a single attribute."""
+        """Build the settings from the model config.
+
+        Returns:
+            The settings, or None if both ``virtual_corridor_after_exit`` and
+            ``virtual_corridor_before_entry`` are off.
+
+        Raises:
+            ValueError: If the spacing or the maximum driving time is not positive.
+        """
         after_exit = bool(config.get('virtual_corridor_after_exit', False))
         before_entry = bool(config.get('virtual_corridor_before_entry', False))
         if not (after_exit or before_entry):
@@ -154,17 +132,20 @@ class CorridorSettings:
 class VirtualStation:
     """Stand-in for the CPO agent behind every virtual corridor row.
 
-    One instance per model, shared by all virtual rows: they are all the same assumption. It
-    carries exactly the attributes the planners read off a real CPO (see
-    BETPlanningControllerFarthestReachable._best_action_at / set_stop_activity, BETPlanningBase.select_charger,
-    BETPlanningUtils.calculate_break_power_max, StopCandidate.estimated_*), with values that make
-    the station uncapacitated and queue-free. It has no reservation controller, so the reservation
-    controller books a stop there as an unreserved arrival -- which it never executes anyway.
+    One instance per model is shared by all virtual rows. It provides the attributes the planners
+    read from a real CPO, with values that make the station uncapacitated. It has no reservation
+    controller, so stops there are planned as unreserved arrivals.
     """
 
     def __init__(self, config, charging_price, model=None, waiting_time=None):
-        """``waiting_time`` is the raw ``virtual_corridor_waiting_time`` config value (see
-        parse_virtual_waiting_time); the network statistics need ``model`` for its CPO agents."""
+        """Set up the station attributes.
+
+        Args:
+            config: Model config, read for the charger powers and charger-usage flags.
+            charging_price: Price per charger type ``[CCS, MCS, LPC]`` in EUR/kWh.
+            model: The simulation model. Needed if the waiting time is taken from the real network.
+            waiting_time: Raw ``virtual_corridor_waiting_time`` config value, see parse_virtual_waiting_time.
+        """
         self._model = model
         self._fixed_waiting_time_s, self._waiting_time_percentile, self._waiting_time_is_mean = \
             parse_virtual_waiting_time(waiting_time)
@@ -192,19 +173,14 @@ class VirtualStation:
 
     @staticmethod
     def waiting_time_remaining_for(bet_id, charger_type_val):
+        """Return None: a virtual station has no queue to report a remaining wait for."""
         return None
 
     @property
     def waiting_time_approx(self):
-        """Expected waiting time per charger type [s].
+        """Expected waiting time per charger type ``[CCS, MCS, LPC]`` in seconds.
 
-        A virtual station is uncapacitated, but pricing it as queue-free would bias every planner
-        towards stopping abroad: the last virtual station before the border, or the first one
-        after it, would beat any real border station that publishes a wait. So unless
-        ``virtual_corridor_waiting_time`` fixes it in minutes, a virtual stop is charged a statistic
-        of the real network's currently published waits per charger type (finite values only; 0
-        while nothing is published): a percentile (``'p75'``, "abroad is as busy as the busier
-        stations here") or the mean (``'mean'``).
+        The fixed value from the config if one is set, otherwise the mean or percentile of the waits the real stations currently publish. A wait of zero would bias planners towards stopping at virtual stations.
         """
         if self._fixed_waiting_time_s is not None:
             return self._fixed_waiting_time_s
@@ -212,6 +188,10 @@ class VirtualStation:
 
     @property
     def waiting_time_approx_parking(self) -> float:
+        """Expected waiting time for a parking spot in seconds.
+
+        Zero if a fixed charger waiting time is configured, otherwise the mean of the parking waits the real stations currently publish.
+        """
         if self._fixed_waiting_time_s is not None:
             return 0.0
         model = self._model
@@ -223,11 +203,11 @@ class VirtualStation:
         return float(np.mean(vals)) if vals else 0.0
 
     def _network_wait(self):
-        """Per charger type, the configured percentile of the published waits of the real stations
-        offering that type (linear interpolation between stations, numpy's default), or their mean.
-        Note that with few stations queueing at any instant, a percentile below the idle share is
-        exactly 0, while the mean is small but positive; which one biases the planners less is a
-        modelling choice."""
+        """Compute the waiting time per charger type from the real network.
+
+        Returns:
+            An array ``[CCS, MCS, LPC]`` in seconds with the mean or the configured percentile of the finite waits published by the real stations, or zeros if none are published.
+        """
         model = self._model
         cpos = getattr(model, 'cpo_by_id', None) if model is not None else None
         if not cpos:
@@ -249,10 +229,19 @@ class VirtualStation:
 
     @classmethod
     def from_config(cls, config, cpo_agents=(), model=None) -> "VirtualStation":
-        """Price defaults to the mean of the run's CPO prices per charger type, so a virtual stop is
-        neither a bargain nor a penalty against the real network; ``virtual_corridor_charging_price``
-        (one value or [CCS, MCS, LPC]) overrides it. ``virtual_corridor_waiting_time`` is minutes
-        (one value or [CCS, MCS, LPC]), ``'mean'`` or ``'p<q>'`` (see parse_virtual_waiting_time)."""
+        """Build the virtual station from the model config.
+
+        Args:
+            config: Model config. ``virtual_corridor_charging_price`` (one value or ``[CCS, MCS, LPC]``) sets the price and ``virtual_corridor_waiting_time`` the waiting time.
+            cpo_agents: The CPO agents of the run. Their mean price per charger type is used if no price is configured.
+            model: The simulation model, passed on to the station.
+
+        Returns:
+            The virtual station.
+
+        Raises:
+            ValueError: If the configured price or waiting time has an invalid form.
+        """
         waiting = config.get('virtual_corridor_waiting_time')
         parse_virtual_waiting_time(waiting)   # validate early, with the config key in the message
         override = config.get('virtual_corridor_charging_price')
@@ -275,17 +264,22 @@ class VirtualStation:
 
 
 def _scalar_price(value) -> float:
-    """A CPO price config entry is a number or a [low, high] sampling range; take its midpoint."""
+    """Return a CPO price config entry as one number: the value itself or the mean of a range."""
     if isinstance(value, (list, tuple)):
         return float(sum(value) / len(value))
     return float(value)
 
 
 def route_mean_velocity(route_segments, fallback_m_s: float = 22.0) -> float:
-    """Mainline speed the corridor is driven at: the route's own average (GraphHopper distance
-    over GraphHopper time), which is what the truck did inside the area. The agent's
-    ``velocity_avg`` (the tour list's population-wide average, one value for every truck) is
-    deliberately not used: the route's own speed is the better continuation of it."""
+    """Return the mean speed of a route in metres per second.
+
+    This is the speed the corridor is driven at. It is the total distance of the route divided by
+    its total time.
+
+    Args:
+        route_segments: The route segments of the agent.
+        fallback_m_s: Speed returned if the route is empty or has no distance or time.
+    """
     if route_segments:
         last = route_segments[-1]
         total_dist = float(last[5])
@@ -299,18 +293,23 @@ def corridor_rows_after_exit(*, settings: CorridorSettings, distance_after_exit_
                              route_end_distance: float, route_end_time: float, soc_at_end: float,
                              velocity: float, seg_idx_virtual: int, time_horizon: float,
                              discharge) -> list[tuple]:
-    """Station rows for the stretch beyond the exit node, in the reachability scan's row layout.
+    """Build the station rows for the stretch beyond the exit node.
 
-    ``route_end_distance`` / ``route_end_time`` / ``soc_at_end`` are the scan's values at the
-    route end (relative to its planning origin, like every other row). ``discharge(soc, velocity,
-    dt)`` returns the (negative) SOC change of driving ``dt`` seconds at ``velocity`` from ``soc``
-    -- the caller hands in whichever consumption model its scan uses.
+    Virtual stations are placed every ``spacing_m`` beyond the border, up to half a spacing before the end of the corridor. The corridor ends at the foreign destination or after the maximum driving time, whichever comes first, and is closed by one terminal row of type ``depot_cpo``.
 
-    Rows: virtual public_cpo stations at ``k*spacing`` (k >= 1) beyond the border while that is
-    at least half a spacing short of the foreign destination and inside the driving-time window,
-    then one ``depot_cpo`` terminal at ``min(destination, window cut)``. Rows past
-    ``time_horizon`` are dropped -- and if the terminal itself falls outside it, no terminal is
-    appended, which is the scan's existing "horizon truncated the route" semantics.
+    Args:
+        settings: Corridor settings.
+        distance_after_exit_m: Distance from the exit node to the destination in metres.
+        route_end_distance: Distance from the planning origin to the route end in metres.
+        route_end_time: Driving time from the planning origin to the route end in seconds.
+        soc_at_end: SOC at the route end.
+        velocity: Driving speed beyond the border in metres per second.
+        seg_idx_virtual: Segment index given to all rows, one past the last real segment.
+        time_horizon: Planning horizon in seconds. Rows beyond it are dropped, including the terminal row.
+        discharge: Function ``discharge(soc, velocity, dt)`` returning the SOC change (negative) of driving ``dt`` seconds.
+
+    Returns:
+        The rows in the layout of the reachability scan, or an empty list if there is no stretch beyond the exit node.
     """
     rows: list[tuple] = []
     if distance_after_exit_m <= 0.0 or velocity <= 0.0:
@@ -378,27 +377,17 @@ def corridor_rows_after_exit(*, settings: CorridorSettings, distance_after_exit_
 
 
 def plan_pre_entry_state(agent, settings: CorridorSettings):
-    """Entry state (HOS clocks, SOC, elapsed time before entry) of a truck coming from abroad,
-    from a plan over the pre-entry virtual corridor -- the entry-side counterpart of
-    corridor_rows_after_exit, replacing calc_pre_route_stats' modulo-cycle model for this agent.
+    """Compute the state at entry of a truck coming from abroad from a plan over the corridor.
 
-    The stretch before the border is split like calc_pre_route_stats does: whole driving days
-    are stripped (each ends with an overnight rest and a recharge to soc_goal_charging_overnight),
-    and only the final partial day is planned. That day starts with zero clocks, from the origin
-    SOC (soc_goal_charging_overnight if destination charging is enabled, else soc_initial) when
-    it is the first day, otherwise from soc_goal_charging_overnight. Its station list is the
-    virtual chain (last station a full spacing before the border, see
-    corridor_positions_before_entry) followed by the real scan over the first
-    ``settings.max_driving_time_s`` of the route inside the area, closed by an open-end depot_cpo
-    terminal when the scan did not reach one itself. The agent's own planner solves it through
-    ``plan_over_rows``, and the plan is replayed up to the border to read off the state there.
+    Replaces the estimate of calc_pre_route_stats for this agent. Whole driving days before the border are stripped, each ending with an overnight rest and a recharge. The remaining partial day is planned by the agent's own planner over the virtual stations before the border and the real stations within ``settings.max_driving_time_s`` after it. The plan is then replayed up to the border.
 
-    Distances are driven at the route's own mean speed (route_mean_velocity), so the day
-    stripping can differ from the modulo model's, which uses the tour list's velocity column.
+    Args:
+        agent: The BET agent.
+        settings: Corridor settings.
 
-    Returns a dict with time_driving, time_driving_total, break_status, soc,
-    time_global_spent_before_entry (all in the agent's units: seconds, SOC fraction) and n_stops,
-    or None when the planner returned no plan -- the caller then keeps the modulo-model state.
+    Returns:
+        A dict with ``time_driving``, ``time_driving_total`` and ``time_global_spent_before_entry`` in seconds, ``break_status``, ``soc`` as a fraction and
+        ``n_stops``, the number of stops before the border. None if the truck starts inside the area or the planner returns no plan; the caller then keeps the calc_pre_route_stats state.
     """
     import copy
     from utils.dataclasses import HOSState
@@ -517,9 +506,18 @@ def plan_pre_entry_state(agent, settings: CorridorSettings):
 
 
 def corridor_positions_before_entry(*, settings: CorridorSettings, distance_before_entry_m: float) -> list[float]:
-    """Positions [m] of the virtual stations on the approach to the border, measured from the start
-    of the pre-entry stretch, mirrored from the exit side: the last one sits a full spacing before
-    the border, the others a spacing apart before it, none earlier than the stretch start."""
+    """Return the positions of the virtual stations before the border.
+
+    The last station lies one spacing before the border and the others one spacing apart before
+    it.
+
+    Args:
+        settings: Corridor settings.
+        distance_before_entry_m: Length of the stretch before the border in metres.
+
+    Returns:
+        The positions in metres from the start of the stretch, in driving order.
+    """
     if distance_before_entry_m <= 0.0:
         return []
     spacing = settings.spacing_m
