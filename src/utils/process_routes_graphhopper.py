@@ -178,68 +178,6 @@ def routing_with_graphhopper_batch(
         return final_df
 
 
-def routing_with_graphhopper_single(
-        origin_lon: float,
-        origin_lat: float,
-        destination_lon: float,
-        destination_lat: float,
-        router: GraphHopperRouter
-    ) -> Dict[str, Any]:
-    """
-    Process a single route using GraphHopper routing
-    
-    Args:
-        origin_lon: Origin longitude
-        origin_lat: Origin latitude
-        destination_lon: Destination longitude
-        destination_lat: Destination latitude
-        router: Initialized GraphHopperRouter instance
-        
-    Returns:
-        Dictionary with route information:
-        {
-            'route_coordinates': List of [lon, lat, elevation] or encoded string,
-            'total_distance_m': float,
-            'total_time_ms': float,
-            'segments': [[from, to, distance_m, time_s, elevation], ...],
-            'success': bool,
-            'error': str (if failed)
-        }
-    """
-    # Route single OD pair
-    route_info = router.route_single((origin_lon, origin_lat), (destination_lon, destination_lat))
-    
-    if route_info is None or 'error' in route_info:
-        # Route failed
-        return {
-            'route_coordinates': None,
-            'route_distance_m': None,
-            'route_time_ms': None,
-            'edge_ids': None,
-            'route_segments': None,
-            'road_environment': None,
-            'route_success': False
-        }
-    
-    # Route succeeded - extract and process data
-    segments = route_info.get('segments')
-    if segments is not None:
-        # Convert segment times from ms to seconds
-        segments_s = [[seg[0], seg[1], seg[2], seg[3] / 1000] for seg in segments]
-    else:
-        segments_s = None
-    
-    return {
-        'route_coordinates': route_info.get('route_coordinates'),
-        'route_distance_m': route_info.get('route_distance_m'),
-        'route_time_ms': route_info.get('route_time_ms'),
-        'edge_ids': route_info.get('edge_ids'),
-        'route_segments': segments_s,
-        'road_environment': route_info.get('road_environment'),
-        'route_success': True
-    }
-
-
 # def process_route_with_graphhopper_batch(routes_list: pd.DataFrame, transformer, transformer_reverse, params: Dict[str, Any]) -> List[List[Dict[str, Any]]]:
 #     """
 #     Process route segments from GraphHopper batch results into structured segment information

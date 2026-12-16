@@ -32,7 +32,7 @@ from agents.bet_agent.reservation_model.bet_reservation_base import BETReservati
 
 
 class BET(Agent):
-    def __init__(self, model, space, config, bet_config: BETConfig, graphhopper_router, vehicle_type, start_time, distance_before_entry, distance_after_exit, velocity_avg, bet_booking_logic, bet_planning_logic, reservation_policy, charging_contract, bet_parking_lot_reservation, charger_plugging_time, time_of_day, origin_location, destination_location, route_segments, distance_to_destination, total_day_driving_time, time_driving, payload, consumption_parametrization, soc,
+    def __init__(self, model, space, config, bet_config: BETConfig, vehicle_type, start_time, distance_before_entry, distance_after_exit, velocity_avg, bet_booking_logic, bet_planning_logic, reservation_policy, charging_contract, bet_parking_lot_reservation, charger_plugging_time, time_of_day, origin_location, destination_location, route_segments, distance_to_destination, total_day_driving_time, time_driving, payload, consumption_parametrization, soc,
                  start_time_raw=None):
         super().__init__(model)
         self.space = space
@@ -246,9 +246,6 @@ class BET(Agent):
             self.consumption_parametrization = np.array([0.0, 0.0])  # [consumption_urban, consumption_highway] in kWh/km
         
         self.soc_initial = self.soc
-
-        # Handle the route information for driving segments
-        self.graphhopper_router = graphhopper_router
 
         # Set driving state vector: [seg_idx, velocity, acceleration, elevation_grade, proportion_segment_traveled]
         self.route_state = [0.0, 0.0, 0.0, 0.0, 0.0]

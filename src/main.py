@@ -34,7 +34,6 @@ from utils.pre_route_stats import calc_pre_route_stats
 from utils.virtual_corridor import CorridorSettings, VirtualStation
 
 from models.charge_stop_planning.model_reservation_methods import ReservationRequestMessage, ReservationConfirmationMessage, ReservationRejectionMessage, ReservationModelController, ReservationResponseMessage, ReservationCancellationMessage, ParkingReservationRequestMessage, ParkingReservationResponseMessage, ParkingReservationConfirmationMessage, ParkingReservationCancellationMessage
-from utils.graphhopper_routing import GraphHopperRouter
 from models.vehicle.vehicle_class import VehicleClass
 from models.vehicle.vehicle_model_set import VehicleModelSet
 from models.battery.battery_class import BatteryCellClass, size_usable_soc_window
@@ -105,19 +104,6 @@ class Charging_Market(Model): #ModelDF):
         if config.get('enable_parkings', False):
             parking_list = pd.read_parquet(config['parking_list'])
             self.n_parking_lots = len(parking_list)
-
-        ## Create GraphHopper Router instance
-        self.graphhopper_router = GraphHopperRouter(
-            base_url=config["graphhopper_url"], 
-            profile=config["routing_profile"], 
-            points_encoded=False,
-            instructions=False, 
-            calc_points=True,
-            elevation=config['enable_elevation_data'],
-            details=['distance', 'time'], 
-            timeout=30, 
-            max_workers=config["n_workers_routing"]
-        )
 
         ## Create vehicle types
         # if truck_profiles contains specific truck profiles, load these
@@ -554,7 +540,6 @@ class Charging_Market(Model): #ModelDF):
                         self.space,
                         config = self.config,
                         bet_config = self.bet_config,
-                        graphhopper_router = self.graphhopper_router,
                         vehicle_type = bet_list['vehicle_profile'].tolist(),
                         start_time = [t.tz_localize(config['timezone_simulation']).timestamp() for t in start_time_final],
                         distance_before_entry = bet_list['distance_before_entry'].tolist(),

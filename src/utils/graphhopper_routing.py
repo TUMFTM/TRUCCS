@@ -18,8 +18,6 @@ class GraphHopperRouter:
     ):
         self.base_url = base_url
         self.route_url = f"{base_url}/route"
-        self.isochrone_url = f"{base_url}/isochrone"
-        self.matrix_url = f"{base_url}/matrix"
         self.spt_url = f"{base_url}/spt"
         self.profile = profile
         self.points_encoded = points_encoded
@@ -88,79 +86,6 @@ class GraphHopperRouter:
                     pass
             raise Exception(error_msg)
 
-
-    ## Get isochrone polygon
-    def isochrone(
-        self,
-        point: Tuple[float, float],
-        time_limit: int,
-        reverse_flow: bool = False,
-        buckets: int = 1,
-    ) -> Dict[str, Any]:
-        """
-        Get isochrone polygon from GraphHopper.
-        
-        :param point: (lon, lat) coordinates
-        :param time_limit: Time limit in seconds
-        :param reverse_flow: If True, calculate reverse isochrone
-        :param buckets: Number of isochrone buckets
-        :return: GeoJSON response from GraphHopper
-        """
-        params = {
-            "point": f"{point[1]},{point[0]}",  # GraphHopper expects lat,lon
-            "profile": self.profile,
-            "time_limit": time_limit,
-            "buckets": buckets,
-        }
-        
-        if reverse_flow:
-            params["reverse_flow"] = "true"
-        
-        try:
-            response = self.session.get(
-                self.isochrone_url,
-                params=params,
-                timeout=self.timeout,
-            )
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.HTTPError as e:
-            error_msg = f"Isochrone request failed for {point}: {str(e)}"
-            raise Exception(error_msg)
-    
-    # Get matrix response
-    def matrix(
-        self,
-        from_point: Iterable[str],
-        to_point: Iterable[str],
-        out_array: str = "times",
-    ) -> Dict[str, Any]:
-        """
-        Get matrix response from GraphHopper.
-        
-        :param from_point: Origin point as "lat,lon" string
-        :param to_point: Iterable of destination points as "lat,lon" strings
-        :param out_array: Type of output array ("times", "distances", etc.)
-        :return: JSON response from GraphHopper
-        """
-        params = {
-            "profile": self.profile,
-            "from_point": list(from_point),
-            "to_point": list(to_point),
-            "out_array": out_array,
-        }
-        
-        try:
-            response = self.session.get(
-                self.matrix_url,
-                params=params,
-                timeout=self.timeout,
-            )
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.HTTPError as e:
-            error_msg = f"Matrix request failed for {from_point} to {to_point}: {str(e)}"
-            raise Exception(error_msg)
 
     def spt(
         self,
