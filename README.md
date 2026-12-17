@@ -79,7 +79,7 @@ truccs/
 │   ├── battery/                   # Battery cell specifications per vehicle type
 │   ├── vehicle/                   # Vehicle profiles - electric (MAN eTGX) and its ICE diesel-baseline counterpart (MAN TGX), each tagged with its own `powertrain_type`
 │   └── scenarios/                 # Batch parameter-sweep definitions (CSV and YAML)
-├── data/                          # Input data (raw and pre-processed)
+├── data/                          # Input data: battery_properties/ (in the repository) and illustrative_example/ (from Zenodo, see its README)
 │   ├── initialization/            # Pre-built BET, CPO, and PARKING agent rosters (parquet)
 │   ├── population/                # Truck tour data and traffic matrices
 │   ├── population_characteristics/# Start-time, payload, and velocity distributions
@@ -154,6 +154,8 @@ During BET initialization, every truck tour is routed once via GraphHopper and t
 <details>
 <summary><h3>Workflow</h3></summary>
 
+The input data of the illustrative example of the SoftwareX paper is published on Zenodo; [`data/illustrative_example/README.md`](data/illustrative_example/README.md) describes how to get it, how it is used and where the results are stored.
+
 <h4>1. Configure</h4>
 
 Edit [`config/model_parameters.yaml`](config/model_parameters.yaml) to set:
@@ -198,9 +200,9 @@ For parameter sweeps (local machine):
 ```bash
 python scripts/run_batch_simulation_local.py \
   --base-config config/model_parameters.yaml \
-  --param-file config/scenarios/batch_parameters_test.yaml \
-  --input-dir data/initialization \
-  --output-root output/batch_test \
+  --param-file config/scenarios/batch_parameters_software_x.yaml \
+  --input-dir data/illustrative_example/initialization \
+  --output-root output/software_x \
   --workers 4
 ```
 
@@ -712,7 +714,7 @@ All parameters live in [`config/model_parameters.yaml`](config/model_parameters.
 | `storing_frequency_model` | `1000` | Flush the model-level logs (`model_log`, `day_activity_log`) to disk every N steps, independent of `data_storing_frequency`. |
 | `battery_model_substeps` | `1` | Sub-steps per timestep for the battery electrochemical model. |
 | `real_world_delay` | `False` | Sample a stochastic traffic-delay factor per tour leg from empirical distributions. |
-| `real_world_delay_data_path` | `'data/environment/real_world_delay_factors.csv'` | Distance-binned delay-factor distributions (KDE-fitted). |
+| `real_world_delay_data_path` | `'data/illustrative_example/environment/real_world_delay_factors.csv'` | Distance-binned delay-factor distributions (KDE-fitted). |
 | `start_time_simulation` | `'2026-06-18 00:00:00'` | Wall-clock start of the simulated period (must match preprocessing). |
 | `timezone_simulation` | `'Europe/Berlin'` | Timezone used for all timestamp conversions. |
 | `model_seed` | `~` (null) | Seed of the model: fixes the agent activation order and every `model.random` draw, making a run reproducible. Null draws a fresh seed per run. |
@@ -755,7 +757,7 @@ All parameters live in [`config/model_parameters.yaml`](config/model_parameters.
 | `routing_batch_size` | `500` | Routing requests per batch call. |
 | `enable_elevation_data` | `True` | Include road grade in the vehicle energy model. |
 | `boundary_offset_before_entry_m` / `boundary_offset_after_exit_m` | `3000` / `1000` | Distance before/after the area boundary where a crossing route may start/end. |
-| `road_grid_cache` / `road_grid_size_m` | `'data/road_network/nuts3_road_grids_europe.pkl'` / `800` | Cached road-presence grid (avoids sampling non-routable coordinates), cell size [m]. |
+| `road_grid_cache` / `road_grid_size_m` | `'data/illustrative_example/road_network/nuts3_road_grids_europe.pkl'` / `800` | Cached road-presence grid (avoids sampling non-routable coordinates), cell size [m]. |
 | `cpo_max_detour_time` | `300` | Max one-way detour [s] for a CPO to count as reachable - the `time_limit` of the shortest-path trees, applied to each leg separately (not to the round trip). |
 | `parking_max_detour_time` | `300` | Same, for standalone parking lots. |
 | `calculate_detour` | `True` | Whether stations carry their detour at all. `False` writes zero detour legs into `bet_list` **and** makes the agent skip the `driving_to_station`/`driving_from_station` phases at runtime, i.e. every station is modelled as sitting directly on the route (no time, no SOC for the detour). Not a performance setting - the legs come out of the SPT maps for free. |
@@ -909,7 +911,7 @@ The 12 `w_*` weights (`w_soc_deficit`, `w_soc_risk`, `w_soc_early`, `w_queue_tim
 
 | Key | Description |
 |---|---|
-| `cpo_list` / `bet_list` / `parking_list` | Preprocessed agent rosters (parquet); the checked-in defaults are the `_015` (15 % electrification) set in [`data/initialization/`](data/initialization/), alongside `_030` and `_050` variants. `bet_list` is reused for every day in a multi-day run. The three must come from the same preprocessing run - a `bet_list` carries station ids resolved against its own `cpo_list`. |
+| `cpo_list` / `bet_list` / `parking_list` | Preprocessed agent rosters (parquet); the defaults are the `_015` (15 % electrification) set of the illustrative example in [`data/illustrative_example/initialization/`](data/illustrative_example/README.md). `bet_list` is reused for every day in a multi-day run. The three must come from the same preprocessing run - a `bet_list` carries station ids resolved against its own `cpo_list`. |
 | `truck_traffic_simarea_input_file` / `truck_traffic_simarea_output_file` | Raw HDV traffic matrix read by the traffic preprocessing / filtered truck-flow CSV it writes. `traffic_flow_origin_region_col`, `..._destination_region_col`, `..._num_tours_total_col`, `..._num_tours_loaded_col`, `..._num_tours_unloaded_col` and `traffic_flow_identifier_col` name the input file's columns. |
 | `truck_profiles_path` / `battery_profiles_path` | Directories of vehicle / battery YAML profiles → [`config/vehicle/`](config/vehicle/) / [`config/battery/`](config/battery/). |
 | `vehicle_profile_shares` | Mapping of vehicle profile name → share of tours assigned to it (e.g. `{man_etgx: 1.0, man_tgx: 0.0}`). Shares must sum to `1.0` (100%) - the simulation raises a `ValueError` at startup otherwise. Only profiles with a nonzero share are loaded at all. Assignment happens per `agent_id` at simulation init, not in preprocessing. |
