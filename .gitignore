@@ -30,11 +30,11 @@ outputs/
 ## Ignore data base (the illustrative example data is published on Zenodo, only its README is tracked)
 data/illustrative_example/*
 !illustrative_example/README.md
-data/initialization/
-data/population/
-data/population_characteristics/
-data/road_network/
-data/environment/
+# data/initialization/
+# data/population/
+# data/population_characteristics/
+# data/road_network/
+# data/environment/
 
 
 ## Ignore Archieves
