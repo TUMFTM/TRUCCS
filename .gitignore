@@ -28,7 +28,7 @@ outputs/
 .env.local
 
 ## Ignore data base (the illustrative example data is published on Zenodo, only its README is tracked)
-illustrative_example/*
+data/illustrative_example/*
 !illustrative_example/README.md
 data/initialization/
 data/population/
