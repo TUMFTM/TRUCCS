@@ -39,9 +39,9 @@ class VehicleClass:
     charging_curve: Optional[Tuple[Callable[[float], float], Callable[[float], float], Callable[[float], float]]] = None  # C-rate vs. SOC, indexed by ChargerType.value (ccs, mcs, lpc)
     # Raw data backing charging_curve's closures, indexed the same way (by ChargerType.value for
     # charging_curve_target_c_rate; hull_soc/hull_c_rate are shared across charger types) -- kept
-    # alongside the lambdas rather than only inside their closures so BatteryModelSimple's numba
+    # alongside the lambdas rather than only inside their closures so BatteryModelNominalVoltage's numba
     # fast path (battery_model.py) can pass plain arrays/scalars into a jitted function instead of
-    # calling back into Python per substep. See BatteryModelSimple.charging_time_from_power_curve.
+    # calling back into Python per substep. See BatteryModelNominalVoltage.charging_time_from_power_curve.
     charging_curve_hull_soc: Optional[NDArray[np.float64]] = None
     charging_curve_hull_c_rate: Optional[NDArray[np.float64]] = None
     charging_curve_target_c_rate: Optional[Tuple[float, float, float]] = None

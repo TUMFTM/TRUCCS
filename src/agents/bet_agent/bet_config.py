@@ -34,9 +34,9 @@ class BETConfig:
     station_detour_time_max: float                 # [s] max detour time for a station to be considered in planning
     destination_charging_enabled: bool
     enable_extended_stops: bool                    # allow extending a break to reach the stop's soc goal
-    bet_vehicle_model: str                         # vehicle model name ('basic' | 'vehicle_model_simple' | ...), see models/vehicle/vehicle_model_set.py
+    bet_vehicle_model: str                         # vehicle model name ('basic' | 'longitudinal' | ...), see models/vehicle/vehicle_model.py
     behavior_model: str                            # 'planner_default' or a behavior model name ('planned_charger' | 'choose_on_arrival' | ...), config key bet_behavior_model
-    battery_model: Optional[str]                   # battery model class name ('battery_model_simple' | ...), or None
+    battery_model: Optional[str]                   # battery model class name ('battery_model_nominal_voltage' | ...), or None
     vehicle_model_simulation_stepsize: float       # [s] sub-step of the acceleration vehicle model
     battery_model_substeps: int                    # integration sub-steps per dt for the battery model
     velocity_prediction_time_horizon: float        # [s] lookahead for upcoming segment velocities (acceleration model)

@@ -592,7 +592,7 @@ class BehaviorModelBase(Pluggable, ABC):
             self.agent.hos_state.time_driving_total += dt_leg
             # Same model call the planner's estimate of this leg makes (_detour_delta_soc in
             # bet_charging_reachability.py).
-            delta_soc = self.agent.vehicle_model.delta_soc_constant_speed(self.agent.velocity, self.agent.soc, dt_leg)
+            delta_soc = self.agent.power_demand_model.delta_soc_constant_speed(self.agent.velocity, self.agent.soc, dt_leg)
             self.agent.soc += delta_soc
         else:
             self.agent.hos_state.reset_station_driving_time()
@@ -644,7 +644,7 @@ class BehaviorModelBase(Pluggable, ABC):
             self.agent.hos_state.time_driving_total += dt_leg
             # Same model call the planner's estimate of this leg makes (_detour_delta_soc in
             # bet_charging_reachability.py).
-            delta_soc = self.agent.vehicle_model.delta_soc_constant_speed(self.agent.velocity, self.agent.soc, dt_leg)
+            delta_soc = self.agent.power_demand_model.delta_soc_constant_speed(self.agent.velocity, self.agent.soc, dt_leg)
             self.agent.soc += delta_soc
         else:
             self.agent.hos_state.reset_station_driving_time()

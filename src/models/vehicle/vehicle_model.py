@@ -9,48 +9,48 @@ together under one name:
                          physics and returns the stations in reach
                          (agents/bet_agent/planning_model/bet_charging_reachability.py,
                          BaseChargingReachability).
-    vehicle_model_class  turns a driving state into the power demand handed to the battery model
-                         (models/vehicle/vehicle_model_base.py, VehicleModelBase).
+    power_demand_class   turns a driving state into the power demand handed to the battery model
+                         (models/vehicle/power_demand_model.py, PowerDemandModelBase).
 
-A subclass of VehicleModelSet with a `name` in a file of this folder is selectable under that name
+A subclass of VehicleModel with a `name` in a file of this folder is selectable under that name
 (see utils/registry.py); it can combine existing classes with new ones.
 """
 from agents.bet_agent.planning_model.bet_charging_reachability import (
-    BETChargingReachabilityAccelerationModel, BETChargingReachabilityBasicModel, BETChargingReachabilitySimpleModel)
-from models.vehicle.bet_movement import BETMovementAccelerationModel, BETMovementBasicModel, BETMovementSimpleModel
-from models.vehicle.vehicle_longitudinal_model import VehicleLongitudinalModel
-from models.vehicle.vehicle_model_base import VehicleConsumptionModel
+    BETChargingReachabilityAccelerationModel, BETChargingReachabilityBasicModel, BETChargingReachabilityLongitudinalModel)
+from models.vehicle.bet_movement import BETMovementAccelerationModel, BETMovementBasicModel, BETMovementLongitudinalModel
+from models.vehicle.power_demand_longitudinal import PowerDemandLongitudinal
+from models.vehicle.power_demand_model import PowerDemandConsumption
 from utils.registry import Pluggable, Registry
 
 
-class VehicleModelSet(Pluggable):
+class VehicleModel(Pluggable):
     registry = Registry('bet_vehicle_model', 'models/vehicle')
 
     movement_class = None
     reachability_class = None
-    vehicle_model_class = None
+    power_demand_class = None
     # Whether the model reads the acceleration distribution of the vehicle profile (data_bet_acceleration_distribution), which main.py then loads.
     needs_acceleration_distribution = False
 
 
-class VehicleModelSetBasic(VehicleModelSet):
+class VehicleModelBasic(VehicleModel):
     name = 'basic'
     movement_class = BETMovementBasicModel
     reachability_class = BETChargingReachabilityBasicModel
-    vehicle_model_class = VehicleConsumptionModel
+    power_demand_class = PowerDemandConsumption
 
 
-class VehicleModelSetSimple(VehicleModelSet):
-    name = 'vehicle_model_simple'
-    movement_class = BETMovementSimpleModel
-    reachability_class = BETChargingReachabilitySimpleModel
-    vehicle_model_class = VehicleLongitudinalModel
+class VehicleModelLongitudinal(VehicleModel):
+    name = 'longitudinal'
+    movement_class = BETMovementLongitudinalModel
+    reachability_class = BETChargingReachabilityLongitudinalModel
+    power_demand_class = PowerDemandLongitudinal
 
 
-class VehicleModelSetAcceleration(VehicleModelSet):
+class VehicleModelLongitudinalAcc(VehicleModel):
     # Not validated and usable yet, but the classes are implemented and selectable.
-    name = 'vehicle_model_acc'
+    name = 'longitudinal_acc'
     movement_class = BETMovementAccelerationModel
     reachability_class = BETChargingReachabilityAccelerationModel
-    vehicle_model_class = VehicleLongitudinalModel
+    power_demand_class = PowerDemandLongitudinal
     needs_acceleration_distribution = True

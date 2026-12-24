@@ -16,13 +16,13 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 # battery model is plugged in, so that part is computed in bulk with numpy instead of a per-segment
 # Python loop. SOC itself is computed by battery_model.battery_discharging_loop(), one call for the
 # whole remaining route instead of one battery_discharging() call per segment - each battery model
-# class (BatteryModelSimple/CRate/OCV, in battery_model.py) provides its own
+# class (BatteryModelNominalVoltage/CRate/OCV, in battery_model.py) provides its own
 # battery_discharging_loop as a numba-compiled, per-segment-looped counterpart of its own
 # battery_discharging, so this works correctly for any of them without special-casing here, and a
 # change to the battery physics only has to be made in battery_model.py.
 #
-# BETChargingReachabilitySimpleModel and BETChargingReachabilityAccelerationModel both drive their
-# SOC calculation through vehicle_model.vehicle_model_dt, which is a per-segment Python-loop-shaped
+# BETChargingReachabilityLongitudinalModel and BETChargingReachabilityAccelerationModel both drive their
+# SOC calculation through power_demand_model.vehicle_model_dt, which is a per-segment Python-loop-shaped
 # hot path (scalar branching for regenerative-braking cases, math.atan/sin/cos), so vectorizing
 # their geometry the same way BasicModel's was would still leave that dominant per-segment cost
 # unchanged - out of scope here. All three classes accept an optional stop_predicate callable and
@@ -34,7 +34,7 @@ from utils.virtual_corridor import corridor_rows_after_exit, route_mean_velocity
 __all__ = [
     'BaseChargingReachability',
     'BETChargingReachabilityBasicModel',
-    'BETChargingReachabilitySimpleModel',
+    'BETChargingReachabilityLongitudinalModel',
     'BETChargingReachabilityAccelerationModel',
 ]
 
@@ -91,7 +91,7 @@ def _detour_delta_soc(agent, cpo_info, soc_at_cpo, velocity):
             legs.append(0.0)
             continue
         velocity_detour = leg_distance / leg_time if leg_distance > 0.0 else velocity
-        legs.append(float(agent.vehicle_model.delta_soc_constant_speed(velocity_detour, soc_at_cpo, leg_time)))
+        legs.append(float(agent.power_demand_model.delta_soc_constant_speed(velocity_detour, soc_at_cpo, leg_time)))
     return legs[0], legs[1]
 
 
@@ -118,7 +118,7 @@ def _terminal_rows(reach, seg_idx, traveled_distance, current_time, soc, time_ho
 
     if not destination_depot and settings is not None and settings.after_exit:
         def discharge(soc_now, velocity, dt):
-            return agent.vehicle_model.delta_soc_constant_speed(velocity, soc_now, dt)
+            return agent.power_demand_model.delta_soc_constant_speed(velocity, soc_now, dt)
         return corridor_rows_after_exit(
             settings=settings,
             distance_after_exit_m=float(agent.distance_after_exit),
@@ -317,7 +317,7 @@ class BETChargingReachabilityBasicModel(BaseChargingReachability):
         driving = valid & (seg_arr[:, 8] == 0.0)
 
         substeps = self.agent.battery_model_substeps
-        power_req = self.agent.vehicle_model.power_from_consumption_array(velocity[:idx_truncate])
+        power_req = self.agent.power_demand_model.power_from_consumption_array(velocity[:idx_truncate])
         cum_soc_start, soc = self.agent.battery_model.battery_discharging_loop(
             power_req, time_travel[:idx_truncate], driving[:idx_truncate], soc0, substeps)
         # `soc` is the SOC at the start of segment idx_truncate (truncated case) or at the end of
@@ -398,7 +398,7 @@ class BETChargingReachabilityBasicModel(BaseChargingReachability):
     def _append_cpo_station(self, seg_idx, cpo_info, soc, velocity, time_to_cpo,
                              traveled_distance_to_cpo, time_along_route_to_cpo,
                              passed_charging_stations, passed_station_ids):
-        delta_soc = self.agent.vehicle_model.delta_soc_constant_speed(velocity, soc, time_to_cpo)
+        delta_soc = self.agent.power_demand_model.delta_soc_constant_speed(velocity, soc, time_to_cpo)
         soc_at_cpo = soc + delta_soc
 
         delta_soc_detour, delta_soc_detour_back = self._detour_delta_soc(cpo_info, soc_at_cpo, velocity)
@@ -423,7 +423,7 @@ class BETChargingReachabilityBasicModel(BaseChargingReachability):
         return _detour_delta_soc(self.agent, cpo_info, soc_at_cpo, velocity)
 
 
-class BETChargingReachabilitySimpleModel(BaseChargingReachability):
+class BETChargingReachabilityLongitudinalModel(BaseChargingReachability):
     @_cached_scan
     def get_reachable_station(self, planning_start_route_state=None, planning_start_soc=None, planning_time_horizon=None, battery_energy=None, stop_predicate=None) -> None:
         """Simulate driving with a power-based (no acceleration) model and return all reachable charging stations.
@@ -484,7 +484,7 @@ class BETChargingReachabilitySimpleModel(BaseChargingReachability):
                 if current_time + remaining_time > time_horizon:
                     # Calculate how far one can travel in the remaining time
                     time_available = time_horizon - current_time
-                    _, delta_soc_available, distance_driven = self.agent.vehicle_model.vehicle_model_dt(
+                    _, delta_soc_available, distance_driven = self.agent.power_demand_model.vehicle_model_dt(
                         velocity_is=velocity,
                         soc=soc,
                         velocity_target=None,
@@ -504,7 +504,7 @@ class BETChargingReachabilitySimpleModel(BaseChargingReachability):
                                     # As the consumption per km is constant on the whole segment -> linear correlation to the SOC
                                     distance_to_cpo = (cpo_fraction - proportion_traveled) * segment_length
                                     time_to_cpo = distance_to_cpo / velocity if velocity > 0 else 0.0
-                                    _, delta_soc, _ = self.agent.vehicle_model.vehicle_model_dt(
+                                    _, delta_soc, _ = self.agent.power_demand_model.vehicle_model_dt(
                                         velocity_is=velocity,
                                         soc=soc,
                                         velocity_target=None,
@@ -551,7 +551,7 @@ class BETChargingReachabilitySimpleModel(BaseChargingReachability):
                                 # As the consumption per km is constant on the whole segment -> linear correlation to the SOC
                                 distance_to_cpo = (cpo_fraction - proportion_traveled) * segment_length
                                 time_to_cpo = distance_to_cpo / velocity if velocity > 0 else 0.0
-                                _, delta_soc, distance_driven = self.agent.vehicle_model.vehicle_model_dt(
+                                _, delta_soc, distance_driven = self.agent.power_demand_model.vehicle_model_dt(
                                     velocity_is=velocity,
                                     soc=soc,
                                     velocity_target=None,
@@ -591,7 +591,7 @@ class BETChargingReachabilitySimpleModel(BaseChargingReachability):
                 # were at the START of this segment, so skipping this update (as if the segment
                 # never happened) would leave every later segment's distance/time/SOC understated
                 # by this segment's length.
-                _, delta_soc, distance_driven = self.agent.vehicle_model.vehicle_model_dt(
+                _, delta_soc, distance_driven = self.agent.power_demand_model.vehicle_model_dt(
                     velocity_is=velocity,
                     soc=soc,
                     velocity_target=None,
@@ -711,9 +711,9 @@ class BETChargingReachabilityAccelerationModel(BaseChargingReachability):
             else:
                 # Substepping for acceleration/deceleration phases
                 dt = min(t_rem, self.agent.vehicle_model_simulation_stepsize, dt_possible)
-                acc = self.agent.vehicle_model.get_avg_acc_for_speed(self.agent.vehicle_class.acceleration_distribution, velocity, np.sign(seg_vel - velocity))
+                acc = self.agent.power_demand_model.get_avg_acc_for_speed(self.agent.vehicle_class.acceleration_distribution, velocity, np.sign(seg_vel - velocity))
 
-            velocity, delta_soc, traveled_distance_step = self.agent.vehicle_model.vehicle_model_dt(
+            velocity, delta_soc, traveled_distance_step = self.agent.power_demand_model.vehicle_model_dt(
                 velocity_is=velocity,
                 soc=soc,
                 velocity_target=seg_vel,

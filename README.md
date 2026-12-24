@@ -300,8 +300,8 @@ No other file has to be edited. The first time a module of a kind is needed, eve
 | `bet_planning_logic` | [`BETPlanningBase`](src/agents/bet_agent/planning_model/bet_planning_base.py) | `src/agents/bet_agent/planning_model/planning_strategies/` | `calc_charging_stops`; optionally `parse_config`, `default_behavior_model_class`, `supports_virtual_corridor` | `farthest_reachable`, `heuristic` |
 | `bet_behavior_model` | [`BehaviorModelBase`](src/agents/bet_agent/behavior_model/behavior_model_base.py) | `src/agents/bet_agent/behavior_model/` | the station-request methods the two built-in models override | `planned_charger`, `choose_on_arrival` (`planner_default` takes the planner's own) |
 | `bet_booking_logic` | [`BETReservationBase`](src/agents/bet_agent/reservation_model/bet_reservation_base.py) | `src/agents/bet_agent/reservation_model/` | the abstract methods of the base class | `no_reservation`, `reservation_simple`, `reservation_cost_aware` |
-| `bet_vehicle_model` | [`VehicleModelSet`](src/models/vehicle/vehicle_model_set.py) | `src/models/vehicle/` | `movement_class`, `reachability_class`, `vehicle_model_class` (existing classes can be combined with new ones) | `basic`, `vehicle_model_simple` |
-| `battery_model` | [`BatteryModelBase`](src/models/battery/battery_model.py) | `src/models/battery/` | the abstract methods of the base class | `battery_model_simple`, `battery_model_c_rate`, `battery_model_ocv` |
+| `bet_vehicle_model` | [`VehicleModel`](src/models/vehicle/vehicle_model.py) | `src/models/vehicle/` | `movement_class`, `reachability_class`, `power_demand_class` (existing classes can be combined with new ones) | `basic`, `longitudinal` |
+| `battery_model` | [`BatteryModelBase`](src/models/battery/battery_model.py) | `src/models/battery/` | the abstract methods of the base class | `battery_model_nominal_voltage`, `battery_model_c_rate`, `battery_model_ocv` |
 | `cpo_facility_model` | [`FacilityModel`](src/agents/cpo_agent/facility_model/facility_model.py) | `src/agents/cpo_agent/facility_model/` | `build` | `power_share` |
 | `cpo_booking_logic` | [`CPOReservationController`](src/agents/cpo_agent/scheduling_model/cpo_reservation_base.py) | `src/agents/cpo_agent/scheduling_model/` | `manage_reservation` and the methods the built-in controllers override; `schedules_in_batches` with `process_batch_if_ready` if it answers in batches | `reservation_basic_time`, `reservation_basic_power`, `reservation_optimized` (`no_reservation` = no controller) |
 | `cpo_energy_management` | [`CSMS`](src/agents/cpo_agent/csms/csms.py) | `src/agents/cpo_agent/csms/` | `allocate` | `csms_simple` |
@@ -344,12 +344,12 @@ The base class holds both halves of the FSM: `step_behavior_model` dispatches on
 **Reservation negotiation** - [`reservation_model/bet_reservation_controller.py`](src/agents/bet_agent/reservation_model/bet_reservation_controller.py) wraps the selected planning strategy with a resumable, generator-based negotiation loop that can suspend mid-tick while waiting on a CPO's (batch-scheduling) response - see [Reservation Framework](#reservation-framework). The BET-side contract it implements is [`BETReservationBase`](src/agents/bet_agent/reservation_model/bet_reservation_base.py): `manage_reservation` (produce the stop list, booking as it sees fit), the station-protocol cancels, and the shared cancel helpers (`cancel_planned_reservation`, `cancel_pending_route_reservations`, `cancel_stop_reservation`), so a slot is released the same way whether the truck replans, gets stuck, arrives, or reparks. A truck with `bet_booking_logic: no_reservation` carries a `NoReservationController` rather than `None`: its `manage_reservation` is just the planner's solve, and it has nothing to cancel. Code that needs to know whether reservations *change the meaning of a plan* (duration buffers, reservation prices in the ranking, how an arrival at a booked plug is handled) tests `reservation_system.enabled`; code that merely needs the controller to act calls it unconditionally.
 
 **Movement models** (selectable via `bet_vehicle_model`, each pairing a real-time driving function with a matching reachability simulator):
-- `basic` → [`BETMovementBasicModel`](src/models/vehicle/bet_movement.py) - constant velocity per route segment, velocity-bucketed (urban/highway) consumption ([`VehicleConsumptionModel`](src/models/vehicle/vehicle_model_base.py)), no force model
-- `vehicle_model_simple` → [`BETMovementSimpleModel`](src/models/vehicle/bet_movement.py) - longitudinal force model ([`VehicleLongitudinalModel`](src/models/vehicle/vehicle_longitudinal_model.py)) at constant cruise speed per segment (drag, rolling resistance, grade)
+- `basic` → [`BETMovementBasicModel`](src/models/vehicle/bet_movement.py) - constant velocity per route segment, velocity-bucketed (urban/highway) consumption ([`PowerDemandConsumption`](src/models/vehicle/power_demand_model.py)), no force model
+- `longitudinal` → [`BETMovementLongitudinalModel`](src/models/vehicle/bet_movement.py) - longitudinal force model ([`PowerDemandLongitudinal`](src/models/vehicle/power_demand_longitudinal.py)) at constant cruise speed per segment (drag, rolling resistance, grade)
 
 All three share the same handling of the two special cases: a segment flagged `no_road_driving` (ferry / sea crossing) advances on elapsed time with no energy consumed and no vehicle model involved, and the detour legs to and from a planned station are driven as their own legs (`drive_to_station`/`drive_from_station`), each billed for only the time actually remaining on that leg in the current tick, and each charged to the HOS clocks and the battery - the outbound and return legs being different roads with different lengths. A detour leg is known only by its distance and duration, so it is driven at constant speed on flat terrain with the selected vehicle model (`delta_soc_constant_speed`), the same call the planner uses to estimate the leg.
 
-Vehicle and battery models are coupled by one quantity: the vehicle model ([`VehicleModelBase`](src/models/vehicle/vehicle_model_base.py)) turns the driving state into a power demand in W, and the battery model turns that power into a change of SOC (`battery_discharging`). Neither reads the other's parameters, so any `bet_vehicle_model` runs with any `battery_model`.
+Vehicle and battery models are coupled by one quantity: the vehicle model ([`PowerDemandModelBase`](src/models/vehicle/power_demand_model.py)) turns the driving state into a power demand in W, and the battery model turns that power into a change of SOC (`battery_discharging`). Neither reads the other's parameters, so any `bet_vehicle_model` runs with any `battery_model`.
 
 <p align="center">
   <img src="docs/figures/driving_segments.svg" width="80%" alt="Segment-based driving over three time steps: speed, elevation and SOC over the route segments, the split of each time step into sub-steps at the segment boundaries, and a planned stop reached via separate detour legs." />
@@ -549,7 +549,7 @@ A parallel, simpler parking-side family (no charger type, no power/energy, no pr
 <details>
 <summary><h3>Physics Models</h3></summary>
 
-<h4>Vehicle longitudinal model - [`src/models/vehicle/vehicle_longitudinal_model.py`](src/models/vehicle/vehicle_longitudinal_model.py)</h4>
+<h4>Vehicle longitudinal model - [`src/models/vehicle/power_demand_longitudinal.py`](src/models/vehicle/power_demand_longitudinal.py)</h4>
 
 Computes total tractive force from aerodynamic drag (`c_w`, frontal area), rolling resistance (`c_rr`, grade-adjusted) and road-grade/gravity, then derives power demand (`force × velocity / efficiency_drivetrain`) and hands it to the battery model for a power-limited discharge. Includes regenerative braking: a negative tractive force (downhill) feeds power back to the battery, scaled down near a full battery and near-zero speed. Parametrized per vehicle profile from [`config/vehicle/`](config/vehicle/) and the global constants `g_force`/`rho_air` (top of `config/model_parameters.yaml`).
 
@@ -559,7 +559,7 @@ Three selectable implementations (`config['battery_model']`). All of them conver
 
 $$\Delta \mathrm{SOC} = -\frac{I \, \Delta t_k}{Q}$$
 
-**Discharging.** The vehicle model returns the power $P_\mathrm{req}$ the battery has to deliver. `battery_model_simple` divides it by the nominal pack voltage $U_\mathrm{nom}$; the two voltage-based models solve the OCV/internal-resistance quadratic with the open-circuit voltage $OCV$ and the internal resistance $R$ of the pack, both depending on the SOC:
+**Discharging.** The vehicle model returns the power $P_\mathrm{req}$ the battery has to deliver. `battery_model_nominal_voltage` divides it by the nominal pack voltage $U_\mathrm{nom}$; the two voltage-based models solve the OCV/internal-resistance quadratic with the open-circuit voltage $OCV$ and the internal resistance $R$ of the pack, both depending on the SOC:
 
 $$I = \frac{P_\mathrm{req}}{U_\mathrm{nom}} \qquad \text{or} \qquad I = \frac{OCV - \sqrt{OCV^2 - 4 P_\mathrm{req} R}}{2R}$$
 
@@ -579,7 +579,7 @@ The three models combine these limits differently:
 
 | Model | Charging current |
 |---|---|
-| `battery_model_simple` | $I_\mathrm{ch} = \min(I_\mathrm{C},\ P_\mathrm{ch} / U_\mathrm{nom})$ |
+| `battery_model_nominal_voltage` | $I_\mathrm{ch} = \min(I_\mathrm{C},\ P_\mathrm{ch} / U_\mathrm{nom})$ |
 | `battery_model_c_rate` | $I_\mathrm{ch} = \min(I_\mathrm{C},\ I_\mathrm{U})$ |
 | `battery_model_ocv` | $I_\mathrm{ch} = I_\mathrm{U}$, with $P_\mathrm{cp}$ limited to $P_\mathrm{veh}$ |
 
@@ -587,7 +587,7 @@ Charging stops exactly at the SOC target of the stop. The planning strategies us
 
 | Value | Class | Physics |
 |---|---|---|
-| `battery_model_simple` | `BatteryModelSimple` | Flat nominal-voltage model. Charging capped only by the cell-chemistry C-rate hull curve and station power. Discharging uses an empirical velocity-threshold consumption split (no OCV/R). |
+| `battery_model_nominal_voltage` | `BatteryModelNominalVoltage` | Flat nominal-voltage model. Charging capped only by the cell-chemistry C-rate hull curve and station power. Discharging uses an empirical velocity-threshold consumption split (no OCV/R). |
 | `battery_model_c_rate` | `BatteryModelCRate` | Full OCV/R quadratic solve for both charging and discharging, still additionally capped by the C-rate hull curve on charge. |
 | `battery_model_ocv` | `BatteryModelOCV` | The most complete model (config default) - additionally caps charging current by the vehicle's own per-charger-type max power (not just the C-rate hull), and clamps to the pack voltage ceiling. |
 
@@ -771,7 +771,7 @@ All parameters live in [`config/model_parameters.yaml`](config/model_parameters.
 | *(per vehicle profile)* `powertrain_type` | `'electric'` | Not a top-level config key - lives on each vehicle-profile YAML in [`config/vehicle/`](config/vehicle/) (`'electric'` or `'ice'`), so a run's fleet mix (and thus its electric/diesel split) is driven entirely by `vehicle_profile_shares`. ICE trucks never charge - every planner offers them the rest-only variant of a stop, so they never occupy a charge point. |
 | `transform_cp_to_parking` | `False` | Only applies when the *entire active fleet* is ICE (every profile with nonzero `vehicle_profile_shares` has `powertrain_type: 'ice'` - mixed fleets keep their real charge points): repurpose a CPO site's charge points into extra parking spots instead, at `'operating'` and newly-built sites alike, so an all-diesel run has the same number of stop opportunities as the electrified case. |
 | `velocity_avg` | `68` | km/h, fallback average speed. `velocity_max` is per vehicle profile, not a top-level key. |
-| `battery_model` | `'battery_model_simple'` | `'battery_model_simple'`, `'battery_model_c_rate'`, `'battery_model_ocv'`. |
+| `battery_model` | `'battery_model_nominal_voltage'` | `'battery_model_nominal_voltage'`, `'battery_model_c_rate'`, `'battery_model_ocv'`. |
 | `c_rate_derating` | `'c_rate_is'` | Selects which C-rate-hull-curve column is used (alt: `'c_rate_2035'`). |
 | `soc_initial` | `0.5` | SOC assumed at a tour's true origin (only used when `destination_charging_enabled: False` - otherwise the origin is assumed to start from `soc_goal_charging_overnight` instead). `calc_pre_route_stats` recomputes each agent's actual simulation-area-entry SOC from this at simulation init. |
 | `soc_min` | `0.025` | SOC floor every planner holds at a station (`feasibility_check`). |
@@ -850,7 +850,7 @@ The 12 `w_*` weights (`w_soc_deficit`, `w_soc_risk`, `w_soc_early`, `w_queue_tim
 | `allow_reparking_after_charging` | `False` | Allow BET to vacate the charge point for a parking slot after charging (also under an active reservation, releasing the unused remainder of the booked window). |
 | `reparking_allowed_charger_types` | `[True, True, False]` | `[CCS, MCS, LPC]`, only read when `allow_reparking_after_charging` is `True`: whether a truck that charged on this type may move to a parking spot for the rest of its stop. |
 | `remaining_rest_time_threshold_reparking` | `0.0833` (5 min) | [h] min remaining rest time required to trigger reparking. |
-| `bet_vehicle_model` | `'basic'` | `'basic'`, `'vehicle_model_simple'`. |
+| `bet_vehicle_model` | `'basic'` | `'basic'`, `'longitudinal'`. |
 | `bet_booking_logic` | `'no_reservation'` | `'no_reservation'`, `'reservation_simple'`, `'reservation_cost_aware'`. |
 | `bet_planning_logic` | `'farthest_reachable'` | `'farthest_reachable'`, `'heuristic'` - see [Charging Behavior](#charging-behavior-rule-based-vs-reservation). |
 | `bet_behavior_model` | `'planner_default'` | `'planner_default'`, `'planned_charger'`, `'choose_on_arrival'` - see [Behavioral Intelligence Levels](#behavioral-intelligence-levels). |
@@ -965,7 +965,7 @@ Each YAML references CSV lookup tables for charge/discharge OCV and internal res
 | `bet_booking_logic` | `no_reservation`, `reservation_simple`, `reservation_cost_aware` | All three use the same FSM. `no_reservation` attaches a `NoReservationController`, the other two a `BETReservationController`, constructed with `cost_aware_reservation=True` for `reservation_cost_aware` - see [Reservation Framework](#reservation-framework). |
 | `bet_planning_logic` | `farthest_reachable` (default), `heuristic` - see [Charging Behavior](#charging-behavior-rule-based-vs-reservation) | Also sets the default behavior-FSM variant, see `bet_behavior_model`. |
 | `bet_behavior_model` | `planner_default` (default), `planned_charger`, `choose_on_arrival` | `planned_charger` (`BehaviorModelPlannedCharger`) takes the charger type the plan chose; `choose_on_arrival` (`BehaviorModelChooseOnArrival`) re-compares the charger types on arrival. `planner_default` is `choose_on_arrival` for `farthest_reachable` and `planned_charger` for `heuristic`. |
-| `bet_vehicle_model` | `basic`, `vehicle_model_simple` | Constant consumption → longitudinal force model. |
+| `bet_vehicle_model` | `basic`, `longitudinal` | Constant consumption → longitudinal force model. |
 | `reservation_policy` | `reservation_aligned`, `misuse_reserved_time` | Governs how strictly a reservation-mode BET adheres to its booked departure time vs. staying to finish resting/charging. |
 | `bet_parking_lot_reservation` | `True` / `False` | Whether the BET also reserves parking-only stops, or always treats them ad-hoc. |
 

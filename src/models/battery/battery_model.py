@@ -30,7 +30,7 @@ class BatteryModelBase(Pluggable, ABC):
     @abstractmethod
     def battery_discharging(self, power_req, soc_start, dt, substeps):
         """Draw power_req [W] for dt seconds, starting at soc_start. The power demand comes from
-        the vehicle model (models/vehicle/vehicle_model_base.py); the battery model knows nothing
+        the vehicle model (models/vehicle/power_demand_model.py); the battery model knows nothing
         about the vehicle. Returns (c_rate, power, delta_soc), power being what was delivered."""
         pass
 
@@ -41,8 +41,8 @@ class BatteryModelBase(Pluggable, ABC):
         pass
 
 
-class BatteryModelSimple(BatteryModelBase):
-    name = 'battery_model_simple'
+class BatteryModelNominalVoltage(BatteryModelBase):
+    name = 'battery_model_nominal_voltage'
 
     def charging_time_from_power_curve(self, soc_start, soc_target, charging_power, charger_type, timestep, substeps, soc_threshold, max_time_needed):
         vehicle_class = self.agent.vehicle_class
@@ -109,7 +109,7 @@ class BatteryModelSimple(BatteryModelBase):
 
     def battery_discharging(self, power_req, soc_start, dt, substeps):
         """Compute SOC reduction from the required power demand [W] for one timestep at the
-        nominal pack voltage. The power comes from the vehicle model (see VehicleModelBase)."""
+        nominal pack voltage. The power comes from the vehicle model (see PowerDemandModelBase)."""
 
         h = dt / substeps   # in seconds
         soc = soc_start
@@ -167,7 +167,7 @@ class BatteryModelCRate(BatteryModelBase):
         total_energy = 0.0
         total_current = 0.0
 
-        # See BatteryModelSimple.battery_charging: a goal at or below the current SOC is
+        # See BatteryModelNominalVoltage.battery_charging: a goal at or below the current SOC is
         # unsatisfiable, and the overcharge clamp below would meet it by discharging.
         if soc_goal <= soc_start:
             return 0.0, 0.0, 0.0
@@ -200,7 +200,7 @@ class BatteryModelCRate(BatteryModelBase):
             charging_power = - pack_voltage * battery_current
             delta_soc = -battery_current * h / (self.agent.battery_class.battery_capacity * 3600)
 
-            # Prevent overcharging (see BatteryModelSimple.battery_charging)
+            # Prevent overcharging (see BatteryModelNominalVoltage.battery_charging)
             if (soc + delta_soc) - soc_goal > 1e-6:
                 fraction = max(0.0, min(1.0, (soc_goal - soc) / delta_soc)) if delta_soc > 0.0 else 0.0
                 delta_soc *= fraction
@@ -222,7 +222,7 @@ class BatteryModelCRate(BatteryModelBase):
 
     def battery_discharging(self, power_req, soc_start, dt, substeps):
         """Compute SOC reduction from the required power demand [W] for one timestep using an
-        OCV-resistance model. The power comes from the vehicle model (see VehicleModelBase)."""
+        OCV-resistance model. The power comes from the vehicle model (see PowerDemandModelBase)."""
 
         h = dt / substeps   # in seconds
         soc = soc_start
@@ -296,7 +296,7 @@ class BatteryModelOCV(BatteryModelBase):
         if charger_type == ChargerType.lpc:
             charger_type = ChargerType.ccs  # Use CCS curve for LPC chargers, as they are not supported by the battery model directly
 
-        # See BatteryModelSimple.battery_charging: a goal at or below the current SOC is
+        # See BatteryModelNominalVoltage.battery_charging: a goal at or below the current SOC is
         # unsatisfiable, and the overcharge clamp below would meet it by discharging.
         if soc_goal <= soc_start:
             return 0.0, 0.0, 0.0
@@ -325,7 +325,7 @@ class BatteryModelOCV(BatteryModelBase):
             charging_power = -charging_power
             delta_soc = -battery_current * h / (self.agent.battery_class.battery_capacity * 3600)
 
-            # Prevent overcharging (see BatteryModelSimple.battery_charging)
+            # Prevent overcharging (see BatteryModelNominalVoltage.battery_charging)
             if (soc + delta_soc) - soc_goal > 1e-6:
                 fraction = max(0.0, min(1.0, (soc_goal - soc) / delta_soc)) if delta_soc > 0.0 else 0.0
                 delta_soc *= fraction
@@ -348,18 +348,18 @@ class BatteryModelOCV(BatteryModelBase):
     def battery_discharging(self, power_req, soc_start, dt, substeps):
         """Compute SOC reduction from the required power demand for one timestep using an OCV-resistance model.
 
-        power_req [W] comes from the vehicle model (see VehicleModelBase), in ascending
+        power_req [W] comes from the vehicle model (see PowerDemandModelBase), in ascending
         computational load:
 
-        VehicleConsumptionModel (bet_vehicle_model 'basic'):
+        PowerDemandConsumption (bet_vehicle_model 'basic'):
             Two fixed consumption values (urban / highway) selected by a 50 km/h threshold.
             P = consumption_kWh_km * 3600 * v
 
-        VehicleLongitudinalModel without acceleration (vehicle_model_simple):
+        PowerDemandLongitudinal without acceleration (longitudinal):
             F_rr + F_aero + F_gravity (road grade included).
             Captures v³ aero drag and elevation changes; ignores inertial forces.
 
-        VehicleLongitudinalModel with acceleration (vehicle_model_acc):
+        PowerDemandLongitudinal with acceleration (longitudinal_acc):
             F_rr + F_aero + F_gravity + F_inertia, with regenerative braking.
 
         Returns (c_rate, power, delta_soc). The power is capped at what the pack can deliver, so
@@ -475,7 +475,7 @@ def _discharge_loop_ocv_resistance(soc0, power, dt, valid, battery_capacity, ocv
 
 
 # Numba-compiled outer-timestep loop (target-SOC/max-time termination) fused with
-# BatteryModelSimple.battery_charging's inner substep loop: same two-level structure, same formulas,
+# BatteryModelNominalVoltage.battery_charging's inner substep loop: same two-level structure, same formulas,
 # just run once in compiled code instead of once per Python call per outer timestep per inner
 # substep. Must be kept in sync with battery_charging if its formula changes. hull_soc/hull_c_rate/
 # target_c_rate come from VehicleClass.charging_curve_hull_soc/_hull_c_rate/_target_c_rate (see
@@ -495,7 +495,7 @@ def _charging_loop_simple(soc_start, soc_target, station_power_max, target_c_rat
     energy_cum = 0.0
 
     while True:
-        # --- inline BatteryModelSimple.battery_charging for this one outer timestep ---
+        # --- inline BatteryModelNominalVoltage.battery_charging for this one outer timestep ---
         soc = soc_running
         total_energy = 0.0
         for _ in range(substeps):

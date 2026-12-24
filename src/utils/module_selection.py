@@ -12,7 +12,7 @@ from agents.cpo_agent.facility_model.facility_model import FacilityModel
 from agents.cpo_agent.scheduling_model.cpo_reservation_base import CPOReservationController
 from agents.parking_agent.scheduling_model.parking_reservation_controller import ParkingReservationController
 from models.battery.battery_model import BatteryModelBase
-from models.vehicle.vehicle_model_set import VehicleModelSet
+from models.vehicle.vehicle_model import VehicleModel
 
 _REQUIRED = object()
 
@@ -21,7 +21,7 @@ MODULE_SELECTION = (
     ('bet_planning_logic', BETPlanningBase, _REQUIRED, ()),
     ('bet_behavior_model', BehaviorModelBase, 'planner_default', ('planner_default',)),
     ('bet_booking_logic', BETReservationBase, _REQUIRED, ()),
-    ('bet_vehicle_model', VehicleModelSet, _REQUIRED, ()),
+    ('bet_vehicle_model', VehicleModel, _REQUIRED, ()),
     ('battery_model', BatteryModelBase, None, (None,)),
     ('cpo_facility_model', FacilityModel, 'power_share', ()),
     ('cpo_booking_logic', CPOReservationController, _REQUIRED, ('no_reservation',)),

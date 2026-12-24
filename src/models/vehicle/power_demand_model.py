@@ -3,14 +3,14 @@ from abc import ABC, abstractmethod
 import numpy as np
 
 
-class VehicleModelBase(ABC):
+class PowerDemandModelBase(ABC):
     """Interface between the vehicle and the battery: the vehicle model turns a driving state
     into a power demand [W], the battery model turns that power into a change of SOC
     (battery_model.battery_discharging). Neither side knows how the other one works, so any
     vehicle model can be combined with any battery model.
 
-    Every bet_vehicle_model has one of these as agent.vehicle_model:
-    VehicleConsumptionModel (basic) or VehicleLongitudinalModel (vehicle_model_simple / _acc).
+    Every bet_vehicle_model has one of these as agent.power_demand_model:
+    PowerDemandConsumption (basic) or PowerDemandLongitudinal (longitudinal / longitudinal_acc).
     """
 
     def __init__(self, agent):
@@ -26,7 +26,7 @@ class VehicleModelBase(ABC):
         """
 
 
-class VehicleConsumptionModel(VehicleModelBase):
+class PowerDemandConsumption(PowerDemandModelBase):
     """Empirical consumption model (bet_vehicle_model 'basic'): two fixed consumption values
     [kWh/km] from agent.consumption_parametrization, urban below 50 km/h and highway above."""
 

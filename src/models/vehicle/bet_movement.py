@@ -201,9 +201,9 @@ class BETMovementAccelerationModel(BaseMovement):
             else:
                 # Substepping for acceleration/deceleration phases
                 dt = min(t_rem, self.agent.vehicle_model_simulation_stepsize, dt_possible)
-                acc = self.agent.vehicle_model.get_avg_acc_for_speed(self.agent.vehicle_class.acceleration_distribution, self.agent.velocity, np.sign(seg_vel - self.agent.velocity))
+                acc = self.agent.power_demand_model.get_avg_acc_for_speed(self.agent.vehicle_class.acceleration_distribution, self.agent.velocity, np.sign(seg_vel - self.agent.velocity))
 
-            self.agent.velocity, delta_soc, traveled_distance_step = self.agent.vehicle_model.vehicle_model_dt(
+            self.agent.velocity, delta_soc, traveled_distance_step = self.agent.power_demand_model.vehicle_model_dt(
                 velocity_is=self.agent.velocity,
                 soc=self.agent.soc,
                 velocity_target=seg_vel,
@@ -255,7 +255,7 @@ class BETMovementAccelerationModel(BaseMovement):
         return
 
 
-class BETMovementSimpleModel(BaseMovement):
+class BETMovementLongitudinalModel(BaseMovement):
     def drive(self) -> None:
         """
         Planned driving behavior for BETs with a planned charging stop
@@ -370,7 +370,7 @@ class BETMovementSimpleModel(BaseMovement):
 
             traveled_distance_step = self.agent.velocity * dt
 
-            self.agent.velocity, delta_soc, traveled_distance_step = self.agent.vehicle_model.vehicle_model_dt(
+            self.agent.velocity, delta_soc, traveled_distance_step = self.agent.power_demand_model.vehicle_model_dt(
                 velocity_is=self.agent.velocity,
                 soc=self.agent.soc,
                 velocity_target=None,
@@ -503,7 +503,7 @@ class BETMovementBasicModel(BaseMovement):
 
             traveled_distance_step = self.agent.velocity * dt
 
-            power_req = self.agent.vehicle_model.power_from_consumption(self.agent.velocity)
+            power_req = self.agent.power_demand_model.power_from_consumption(self.agent.velocity)
             c_rate, power_available, delta_soc = self.agent.battery_model.battery_discharging(power_req=power_req, soc_start=self.agent.soc, dt=dt, substeps=self.agent.battery_model_substeps)
             self.agent.soc += delta_soc
 

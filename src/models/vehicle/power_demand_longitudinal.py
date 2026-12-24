@@ -4,10 +4,10 @@ import os
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from models.vehicle.vehicle_model_base import VehicleModelBase
+from models.vehicle.power_demand_model import PowerDemandModelBase
 
 
-class VehicleLongitudinalModel(VehicleModelBase):
+class PowerDemandLongitudinal(PowerDemandModelBase):
     def delta_soc_constant_speed(self, velocity, soc, dt):
         _, delta_soc, _ = self.vehicle_model_dt(
             velocity_is=velocity, soc=soc, velocity_target=velocity,

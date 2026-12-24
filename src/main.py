@@ -35,7 +35,7 @@ from utils.virtual_corridor import CorridorSettings, VirtualStation
 
 from models.charge_stop_planning.model_reservation_methods import ReservationRequestMessage, ReservationConfirmationMessage, ReservationRejectionMessage, ReservationModelController, ReservationResponseMessage, ReservationCancellationMessage, ParkingReservationRequestMessage, ParkingReservationResponseMessage, ParkingReservationConfirmationMessage, ParkingReservationCancellationMessage
 from models.vehicle.vehicle_class import VehicleClass
-from models.vehicle.vehicle_model_set import VehicleModelSet
+from models.vehicle.vehicle_model import VehicleModel
 from models.battery.battery_class import BatteryCellClass, size_usable_soc_window
 from models.environment.traffic import DelayModel
 
@@ -152,7 +152,7 @@ class Charging_Market(Model): #ModelDF):
                     c_rate_hull_c_rate = c_rate_hull_data[:, 1]
                 vehicle_class.charging_curve = vehicle_class.create_charging_curve(c_rate_hull_soc, c_rate_hull_c_rate)
             
-            if VehicleModelSet.registry.get(config['bet_vehicle_model']).needs_acceleration_distribution:
+            if VehicleModel.registry.get(config['bet_vehicle_model']).needs_acceleration_distribution:
                 # Average acceleration/deceleration per speed bin [m/s], shared across all vehicle profiles.
                 acceleration_profile_data = pd.read_csv(config['data_bet_acceleration_distribution'], header=0)
                 vehicle_class.acceleration_distribution = vehicle_class.create_acceleration_distribution(acceleration_profile_data)

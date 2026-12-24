@@ -36,9 +36,9 @@ src/models/charge_stop_planning/model_reservation_methods.py
 src/models/environment/traffic.py
 src/models/vehicle/bet_movement.py
 src/models/vehicle/vehicle_class.py
-src/models/vehicle/vehicle_longitudinal_model.py
-src/models/vehicle/vehicle_model_base.py
-src/models/vehicle/vehicle_model_set.py
+src/models/vehicle/power_demand_longitudinal.py
+src/models/vehicle/power_demand_model.py
+src/models/vehicle/vehicle_model.py
 src/truccs.egg-info/PKG-INFO
 src/truccs.egg-info/SOURCES.txt
 src/truccs.egg-info/dependency_links.txt

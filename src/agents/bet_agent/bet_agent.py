@@ -15,7 +15,7 @@ from utils.enums import BETActivity, BETActivityGoal, ChargingContract, BETReser
 from utils.virtual_corridor import plan_pre_entry_state
 
 from models.battery.battery_model import BatteryModelBase
-from models.vehicle.vehicle_model_set import VehicleModelSet
+from models.vehicle.vehicle_model import VehicleModel
 from agents.bet_agent.bet_config import BETConfig
 from agents.bet_agent.plan_supervisor import PlanSupervisor
 from agents.bet_agent.behavior_model.behavior_model_base import BehaviorModelBase
@@ -26,7 +26,7 @@ from agents.bet_agent.reservation_model.bet_reservation_base import BETReservati
 #   bet_planning_logic  -> BETPlanningBase      (agents/bet_agent/planning_model/planning_strategies)
 #   bet_behavior_model  -> BehaviorModelBase    (agents/bet_agent/behavior_model)
 #   bet_booking_logic   -> BETReservationBase   (agents/bet_agent/reservation_model)
-#   bet_vehicle_model   -> VehicleModelSet      (models/vehicle)
+#   bet_vehicle_model   -> VehicleModel      (models/vehicle)
 #   battery_model       -> BatteryModelBase     (models/battery)
 # To add a variant, put a subclass with a `name` into the folder (see utils/registry.py).
 
@@ -292,10 +292,10 @@ class BET(Agent):
         self.virtual_corridor = corridor if (corridor is not None and planner_class.supports_virtual_corridor) else None
 
         # Adapt vehicle model and driving functionality
-        vehicle_model_set = VehicleModelSet.registry.get(self.bet_vehicle_model)
-        self.driving_function = vehicle_model_set.movement_class(self)
-        self.tour_simulation_function = vehicle_model_set.reachability_class(self)
-        self.vehicle_model = vehicle_model_set.vehicle_model_class(self)
+        vehicle_model = VehicleModel.registry.get(self.bet_vehicle_model)
+        self.driving_function = vehicle_model.movement_class(self)
+        self.tour_simulation_function = vehicle_model.reachability_class(self)
+        self.power_demand_model = vehicle_model.power_demand_class(self)
 
         if (self.virtual_corridor is not None and self.virtual_corridor.before_entry
                 and float(self.distance_before_entry) > 0.0):

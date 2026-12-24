@@ -1058,7 +1058,7 @@ def get_input_files(params, transformer):
     #         battery_profiles = {}
     #         for profile in battery_profile:
     #             profile_path = os.path.join(params["battery_profiles_path"], profile + ".yaml")
-    #             battery_profiles[profile] = BatteryModelSimple(profile_path)
+    #             battery_profiles[profile] = BatteryModelNominalVoltage(profile_path)
 
     # except Exception as e:
     #     print(f"Error loading battery profiles: {e}")

@@ -82,7 +82,7 @@ The base configuration limits the fleet to `n_bet: 1000` trucks for a quick test
 | 0-6 | Diesel baselines (no charging) for both planning strategies, with and without waiting time information, and for the varied grid connection power |
 | 7-9 | Electric trucks, farthest reachable planning: no communication, waiting time information, reservation |
 | 10-12 | Electric trucks, heuristic planning: no communication, waiting time information, reservation |
-| 13-18 | Runs 7-12 with the vehicle model `vehicle_model_simple` |
+| 13-18 | Runs 7-12 with the vehicle model `longitudinal` |
 | 19-24 | Runs 7-12 with the battery model `battery_model_c_rate` |
 | 25-31 | Farthest reachable planning: battery size 320 to 800 kWh, grid connection power factor 0.6 to 1.2 |
 | 32-38 | Heuristic planning: battery size 320 to 800 kWh, grid connection power factor 0.6 to 1.2 |
