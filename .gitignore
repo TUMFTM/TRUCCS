@@ -29,7 +29,8 @@ outputs/
 
 ## Ignore data base (the illustrative example data is published on Zenodo, only its README is tracked)
 data/illustrative_example/*
-!illustrative_example/README.md
+!data/illustrative_example/README.md
+!data/illustrative_example/battery_properties/
 # data/initialization/
 # data/population/
 # data/population_characteristics/
