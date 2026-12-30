@@ -243,7 +243,6 @@ def create_state_log_reporters(bet_columns: list | None = None):
         'plan_next_station': 'last_plan_next_station',
         'plan_next_break': 'last_plan_next_break',
         'plan_next_time': 'last_plan_next_time',
-        'delay_factor': 'delay_factor',
     }
 
     if bet_columns is not None:

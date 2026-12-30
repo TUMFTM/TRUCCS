@@ -1120,7 +1120,7 @@ def get_input_files(params, transformer):
     del gdf_nuts_load
     gc.collect()
 
-    # --- Preprocess bins into numeric ranges ---
+    # Preprocess bins into numeric ranges
     avg_velocity_bins = []
     for _, row in df_vel.iterrows():
         avg_velocity_bins.append({

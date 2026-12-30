@@ -56,7 +56,6 @@ class BET(Agent):
         # stopped anywhere -- see drive_from_station's docstring for why this is needed.
         self.skip_plan_reset_on_detour_return = False
         self.enable_parkings = cfg.enable_parkings
-        self.delay_factor = None
         self.calculate_detour = cfg.calculate_detour
         self.station_detour_time_max = cfg.station_detour_time_max
 
@@ -393,10 +392,6 @@ class BET(Agent):
             return
 
         else:   # self.network_state[2] != self.network_state[1]: # and self.activity.name != 'stuck':
-            if self.model.real_world_delay and self.delay_factor is None:
-                self.delay_factor = self.model.delay_model.get_delay_factor(self)
-                vehicle_tour_length = (self.distance_before_entry + self.traveled_distance + self.distance_to_destination + self.distance_after_exit) / 1000
-                # print(f"BET agent {self.unique_id} delay factor: {self.delay_factor:.2f}, vehicle tour length: {vehicle_tour_length:.2f} km, distance to destination: {self.distance_to_destination / 1000:.2f} km.")
 
             self.bet_behavior.behavior_model.step_behavior_model()
             # print(f"BET agent {self.unique_id} at time {self.time_of_day}: activity {self.activity}, soc {self.soc:.2f}, time driving {self.hos_state.time_driving/3600:.2f}h, total day driving time {self.hos_state.time_driving_total_rest/3600:.2f}h.")

@@ -83,8 +83,7 @@ truccs/
 │       ├── population/                # Truck traffic matrices and the filtered truck flows
 │       ├── population_characteristics/# Start-time, payload, velocity and acceleration distributions
 │       ├── road_network/              # CPO/parking locations, NUTS/state borders, road grid cache
-│       ├── battery_properties/        # OCV curves, internal resistance, C-rate limits
-│       └── environment/               # Real-world traffic-delay factor distributions
+│       └── battery_properties/        # OCV curves, internal resistance, C-rate limits
 ├── src/                           # Core simulation engine
 │   ├── main.py                    # Charging_Market orchestrator (mesa.Model)
 │   ├── agents/
@@ -100,8 +99,7 @@ truccs/
 │   ├── models/
 │   │   ├── vehicle/                    # Vehicle models (registry), movement models, consumption and longitudinal (force-based) power demand
 │   │   ├── battery/                    # Charging and discharging physics (3 selectable models)
-│   │   ├── charge_stop_planning/       # Reservation message DTOs (charging + parking)
-│   │   └── environment/                # Real-world traffic delay model
+│   │   └── charge_stop_planning/       # Reservation message DTOs (charging + parking)
 │   └── utils/                          # Enums, dataclasses, module registry (pluggable modules found by folder), logger, routing client (incl. SPT detour maps), road grid, pre-route stats, virtual corridor, HOS break credit, config validation, misc utilities
 ├── preprocessing/                 # Data preparation scripts
 ├── postprocessing/                # KPI calculations and plots
@@ -126,7 +124,7 @@ truccs/
 pip install -e .
 ```
 
-Libraries (pinned in `pyproject.toml`): `mesa==3.1.1`, `numpy==2.1.3`, `scipy==1.15.1`, `pandas==3.0.1`, `geopandas==1.0.1`, `shapely==2.1.2`, `pyproj==3.7.0`, `PyYAML==6.0.2`, `pyarrow==22.0.0`, `matplotlib==3.10.0`, `tqdm==4.67.1`, `numba==0.62.1` (JIT-compiles the inner loops of the battery models, used both while driving and charging and by the planners' charging-time estimate), `requests==2.32.3`.
+Libraries (pinned in `pyproject.toml`): `mesa==3.1.1`, `numpy==2.1.3`, `pandas==3.0.1`, `geopandas==1.0.1`, `shapely==2.1.2`, `pyproj==3.7.0`, `PyYAML==6.0.2`, `pyarrow==22.0.0`, `matplotlib==3.10.0`, `tqdm==4.67.1`, `numba==0.62.1` (JIT-compiles the inner loops of the battery models, used both while driving and charging and by the planners' charging-time estimate), `requests==2.32.3`.
 
 <h4>GraphHopper Setup</h4>
 
@@ -335,7 +333,7 @@ Dependency direction: `step()` → behavior model → (movement model | plan sup
 
 The base class holds both halves of the FSM: `step_behavior_model` dispatches on `(activity, activity_goal)`, and the per-state handlers it dispatches to (`charging`, `queueing`, `parking`, `idle`/`resting`, `drive_to_station`/`drive_from_station`, `register_reserved_cp`/`register_reserved_parking_lot`) sit in the same file, so one state's logic is readable in one place. Handlers reach truck state through `self.agent`.
 
-**Plan supervision** - [`plan_supervisor.py`](src/agents/bet_agent/plan_supervisor.py) is the layer between executing a plan and producing one. It owns the per-tick planning trigger (`charging_stop_planning_step`, scheduled from `main.py` through mesa's `shuffle_do` on the agent hook of the same name; `_plan_charging_stop` runs the reservation controller's `manage_reservation`, waits out an open batch quote round, falls back to an ad-hoc solve if a negotiation found nothing and commits the first stop), the pre-arrival rechecks of the committed stop (`replanning_step` → SOC/time reachability, checked only below `soc_recharging_threshold` or with `real_world_delay` on; published waiting time and price drift, skipped for a stop with a confirmed reservation; viability of a held reservation) and the arrival-rejection logic (`continue_no_cp_available` / `continue_no_parking_available`: queue here or redirect). It calls the planning strategy and the reservation controller; the behavior model calls it.
+**Plan supervision** - [`plan_supervisor.py`](src/agents/bet_agent/plan_supervisor.py) is the layer between executing a plan and producing one. It owns the per-tick planning trigger (`charging_stop_planning_step`, scheduled from `main.py` through mesa's `shuffle_do` on the agent hook of the same name; `_plan_charging_stop` runs the reservation controller's `manage_reservation`, waits out an open batch quote round, falls back to an ad-hoc solve if a negotiation found nothing and commits the first stop), the pre-arrival rechecks of the committed stop (`replanning_step` → SOC/time reachability, checked only below `soc_recharging_threshold`; published waiting time and price drift, skipped for a stop with a confirmed reservation; viability of a held reservation) and the arrival-rejection logic (`continue_no_cp_available` / `continue_no_parking_available`: queue here or redirect). It calls the planning strategy and the reservation controller; the behavior model calls it.
 
 **Charging-stop planning** - [`planning_model/bet_planning_base.py`](src/agents/bet_agent/planning_model/bet_planning_base.py) defines the shared contract: `calc_charging_stops` (the one abstract method - an ordered list of `StopAction`s for the remaining tour), plus `select_charger`, `update_planned_charging_stop`, `_stop_has_reachable_followup` and `_state_after_stop`. A planner knows nothing about the reservation controller: every `calc_charging_stops` call states how the wait at a charging stop is to be priced (`ReservationPricing.none` / `always` / `cost_aware`, the controller's `pricing` for plans it will book, `none` for ad-hoc and feasibility solves), which keeps a solve a pure function of its inputs. The base also holds the one stop-cost function the strategies share (`single_stop_cost`, `_get_charging_price`): energy at the effective price plus driver time for dwell, detour and expected wait, where a rest-only stop queues for a parking spot at a parking lot and at a CPO alike. Reachability lookahead is computed by one of three "tour simulators" in [`planning_model/bet_charging_reachability.py`](src/agents/bet_agent/planning_model/bet_charging_reachability.py) (matched 1:1 to the three `bet_vehicle_model` values), which walk the agent's pre-routed segments up to `planning_time_horizon` and return one row per CPO/parking/depot/exit encountered: `[station_id, seg_idx, distance_to_route_exit, time_to_route_exit, soc_at_route_exit, detour_time, detour_distance, delta_soc_detour, station_type, detour_time_back, detour_distance_back, delta_soc_detour_back]` - i.e. both detour legs and the SOC each of them costs, separately. A `stop_predicate` can be passed so the scan stops as soon as a satisfying station is found instead of always simulating to the horizon. `bet_planning_logic` selects the planning strategy - see [Charging Behavior](#charging-behavior-rule-based-vs-reservation) below.
 
@@ -716,8 +714,6 @@ All parameters live in [`config/model_parameters.yaml`](config/model_parameters.
 | `data_storing_frequency` | `3500000` | Flush BET/CPO/PARKING state logs to disk once (steps since the last flush × currently active logged agents) reaches N, i.e. roughly the number of rows per log file. Flushes get rarer as trucks leave the simulation. Tune to stay within RAM budget. |
 | `storing_frequency_model` | `1000` | Flush the model-level logs (`model_log`, `day_activity_log`) to disk every N steps, independent of `data_storing_frequency`. |
 | `battery_model_substeps` | `1` | Sub-steps per timestep for the battery electrochemical model. |
-| `real_world_delay` | `False` | Sample a stochastic traffic-delay factor per tour leg from empirical distributions. |
-| `real_world_delay_data_path` | `'data/illustrative_example/environment/real_world_delay_factors.csv'` | Distance-binned delay-factor distributions (KDE-fitted). |
 | `start_time_simulation` | `'2026-10-07 00:00:00'` | Wall-clock start of the simulated period (must match preprocessing). |
 | `timezone_simulation` | `'Europe/Berlin'` | Timezone used for all timestamp conversions. |
 | `model_seed` | `~` (null) | Seed of the model: fixes the agent activation order and every `model.random` draw, making a run reproducible. Null draws a fresh seed per run. |

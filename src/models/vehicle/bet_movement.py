@@ -141,9 +141,6 @@ class BETMovementAccelerationModel(BaseMovement):
             seg_vel = (seg[5] - seg[4]) / (seg[3] - seg[2]) if (seg[3] - seg[2]) > 0 else 0.0
             elevation_grade = np.arctan((seg[7] - seg[6]) / (seg[5] - seg[4])) if (seg[5] - seg[4]) > 0 else 0.0
 
-            if self.agent.model.real_world_delay and self.agent.delay_factor is not None:
-                seg_vel *= self.agent.delay_factor
-
             # Check if planned charging station is on this segment by comparing indices for the target seg_idx
             has_station = False
             cpo_info_list = self.agent.route_cpo_info.get(seg_idx)
@@ -285,9 +282,6 @@ class BETMovementLongitudinalModel(BaseMovement):
             self.agent.velocity = (seg[5] - seg[4]) / (seg[3] - seg[2]) if (seg[3] - seg[2]) > 0 else 0.0
             elevation_grade = np.arctan((seg[7] - seg[6]) / (seg[5] - seg[4])) if (seg[5] - seg[4]) > 0 else 0.0
 
-            if self.agent.model.real_world_delay and self.agent.delay_factor is not None:
-                self.agent.velocity *= self.agent.delay_factor
-
             # Check if planned charging station is on this segment by comparing indices for the target seg_idx
             has_station = False
             cpo_info_list = self.agent.route_cpo_info.get(seg_idx)
@@ -416,9 +410,6 @@ class BETMovementBasicModel(BaseMovement):
                 continue
 
             self.agent.velocity = (seg[5] - seg[4]) / (seg[3] - seg[2]) if (seg[3] - seg[2]) > 0 else 0.0
-
-            if self.agent.model.real_world_delay and self.agent.delay_factor is not None:
-                self.agent.velocity *= self.agent.delay_factor
 
             # Check if planned charging station is on this segment by comparing indices for the target seg_idx
             has_station = False

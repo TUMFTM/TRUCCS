@@ -264,16 +264,15 @@ class PlanSupervisor:
     def replanning_step(self) -> None:
         """Check the committed stop while driving and replan if it no longer holds.
 
-        Reachability (SOC and time) is rechecked once SOC is at or below the recharging threshold, or always under real_world_delay. Waiting time and price are checked only for stops without a confirmed reservation.
+        Reachability (SOC and time) is rechecked once SOC is at or below the recharging threshold. Waiting time and price are checked only for stops without a confirmed reservation.
         """
         # calc_charging_stops is an expensive full reachability+scoring pass, so skip it while SOC is
         # comfortably above the recharging threshold: the current plan can't yet have drifted into an
-        # SOC problem, so there is nothing for a recompute to catch this cycle. Below the threshold (or
-        # under real_world_delay, where predicted velocity/time reachability can drift independently of
-        # SOC), run the full recheck.
+        # SOC problem, so there is nothing for a recompute to catch this cycle. Below the threshold,
+        # run the full recheck.
         cached_charging_stops = None
         recheck_reachability_done = False
-        if self.agent.soc <= self.agent.soc_limits.soc_recharging_threshold or self.agent.model.real_world_delay:
+        if self.agent.soc <= self.agent.soc_limits.soc_recharging_threshold:
             cached_charging_stops = self._check_soc_delay_reachability()
             recheck_reachability_done = True
             # return

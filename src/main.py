@@ -37,7 +37,6 @@ from models.charge_stop_planning.model_reservation_methods import ReservationReq
 from models.vehicle.vehicle_class import VehicleClass
 from models.vehicle.vehicle_model import VehicleModel
 from models.battery.battery_class import BatteryCellClass, size_usable_soc_window
-from models.environment.traffic import DelayModel
 
 
 class Charging_Market(Model): #ModelDF):
@@ -286,17 +285,10 @@ class Charging_Market(Model): #ModelDF):
         # Next additional day (as an offset in days from day 1) whose BET cohort still needs to be initialized; day 1 is created synchronously below.
         self.next_bet_day_to_init = 1
         # self.rounded_n_bet = round(self.n_bet / self.config['data_storing_frequency']) * self.config['data_storing_frequency']
-        self.real_world_delay = config.get('real_world_delay', False)
 
         self.g_force = self.config["g_force"]
         self.rho_air = self.config["rho_air"]
 
-        ## Initialize the delay model, if requested
-        ## Delay model not validated! Use on own risk.
-        self.delay_model = None
-        if self.real_world_delay:
-            self.delay_model = DelayModel(argparse.Namespace(real_world_delay_data_path=config.get('real_world_delay_data_path')))
-        
         ## Create the space
         # Transform bounding box coordinates from EPSG:4326 to EPSG:3035
         transformer = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True)

@@ -16,7 +16,7 @@ You do **not** need a GraphHopper instance for the example. GraphHopper is only 
 
 ## 2. Get the data
 
-1. Download the archive from Zenodo: `<ZENODO-URL>`
+1. Download the archive from Zenodo: `10.5281/zenodo.25795782`
 2. Extract it into `data/illustrative_example/`:
 
    ```bash
@@ -37,8 +37,6 @@ data/illustrative_example/
 │   ├── NMC_4680_OCV_discharge.csv
 │   ├── NMC_4680_resistance.csv
 │   └── c_rate_charging_curve.csv
-├── environment/
-│   └── real_world_delay_factors.csv
 ├── population/                   # truck traffic (preprocessing only)
 │   ├── hdv_interconnection_traffic_data_europe_2023.csv
 │   └── truck_flows/truck_flows_germany.csv
@@ -58,7 +56,7 @@ The paths in [`config/model_parameters.yaml`](../../config/model_parameters.yaml
 
 ## 3. What the data is and where it is used
 
-The simulation reads only the files in `initialization/`, `battery_properties/` and `environment/`. The other files are the raw inputs the agent lists were built from. They are read only if you repeat the preprocessing.
+The simulation reads only the files in `initialization/` and `battery_properties/`. The other files are the raw inputs the agent lists were built from. They are read only if you repeat the preprocessing.
 
 | File | Content | Used by | Config key |
 |---|---|---|---|
@@ -67,7 +65,6 @@ The simulation reads only the files in `initialization/`, `battery_properties/` 
 | `initialization/parking_list_015.parquet` | 1,442 stand-alone parking facilities | simulation, BET preprocessing | `parking_list` |
 | `battery_properties/NMC_4680_*.csv` | Open-circuit voltage and internal resistance of the cell over the SOC | simulation (voltage-based battery models) | `ocv_charge`, `ocv_discharge`, `resistance_internal` in `config/battery/NMC_4680.yaml` |
 | `battery_properties/c_rate_charging_curve.csv` | Charging rate limit over the SOC | simulation, with `battery_model: battery_model_c_rate` | `data_battery_c_rate_curve` |
-| `environment/real_world_delay_factors.csv` | Delay factors by trip distance | simulation, only with `real_world_delay: True` (off in the example) | `real_world_delay_data_path` |
 | `population/hdv_interconnection_traffic_data_europe_2023.csv` | Truck flows between NUTS-3 regions | traffic preprocessing | `truck_traffic_simarea_input_file` |
 | `population/truck_flows/truck_flows_germany.csv` | The flows that touch Germany, with routed distances before, inside and after the simulation area | BET preprocessing (output of the traffic preprocessing) | `data_bet_population_initialization` |
 | `population_characteristics/bet_start_time_distribution_balke.csv` | Departure time distribution | BET preprocessing | `data_bet_start_time_distribution` |

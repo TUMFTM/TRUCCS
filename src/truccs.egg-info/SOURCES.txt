@@ -33,7 +33,6 @@ src/agents/parking_agent/scheduling_model/parking_reservation_controller.py
 src/models/battery/battery_class.py
 src/models/battery/battery_model.py
 src/models/charge_stop_planning/model_reservation_methods.py
-src/models/environment/traffic.py
 src/models/vehicle/bet_movement.py
 src/models/vehicle/vehicle_class.py
 src/models/vehicle/power_demand_longitudinal.py
