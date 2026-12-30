@@ -292,6 +292,7 @@ class Charging_Market(Model): #ModelDF):
         self.rho_air = self.config["rho_air"]
 
         ## Initialize the delay model, if requested
+        ## Delay model not validated! Use on own risk.
         self.delay_model = None
         if self.real_world_delay:
             self.delay_model = DelayModel(argparse.Namespace(real_world_delay_data_path=config.get('real_world_delay_data_path')))
