@@ -1,3 +1,186 @@
-version https://git-lfs.github.com/spec/v1
-oid sha256:86c71cbea14fcbb54711f32d98ea6e6318373fdfef42bc545e0330abc18632f6
-size 19705
+## Diesel baselines (ICET)
+# Run 0
+- ccs_power_max: 400.0
+  mcs_power_max: 1000.0
+  lpc_power_max: 100.0
+  bet_planning_logic: 'farthest_reachable'
+  transform_cp_to_parking: True
+  waiting_time_approximation: False
+  vehicle_profile_shares:
+    man_etgx: 0.0
+    man_tgx: 1.0
+  vehicles:
+    man_tgx:
+      charging_power_max: [400.0, 1000.0, 100.0]   # CCS, MCS, LPC
+# Run 1
+- ccs_power_max: 400.0
+  mcs_power_max: 1000.0
+  lpc_power_max: 100.0
+  bet_planning_logic: 'heuristic'
+  transform_cp_to_parking: True
+  waiting_time_approximation: False
+  vehicle_profile_shares:
+    man_etgx: 0.0
+    man_tgx: 1.0
+  vehicles:
+    man_tgx:
+      charging_power_max: [400.0, 1000.0, 100.0]   # CCS, MCS, LPC
+# Run 2
+- ccs_power_max: 400.0
+  mcs_power_max: 1000.0
+  lpc_power_max: 100.0
+  bet_planning_logic: 'farthest_reachable'
+  transform_cp_to_parking: True
+  waiting_time_approximation: True
+  vehicle_profile_shares:
+    man_etgx: 0.0
+    man_tgx: 1.0
+  vehicles:
+    man_tgx:
+      charging_power_max: [400.0, 1000.0, 100.0]   # CCS, MCS, LPC
+# Run 3
+- ccs_power_max: 400.0
+  mcs_power_max: 1000.0
+  lpc_power_max: 100.0
+  bet_planning_logic: 'heuristic'
+  transform_cp_to_parking: True
+  waiting_time_approximation: True
+  vehicle_profile_shares:
+    man_etgx: 0.0
+    man_tgx: 1.0
+  vehicles:
+    man_tgx:
+      charging_power_max: [400.0, 1000.0, 100.0]   # CCS, MCS, LPC
+
+## BET, farthest reachable planning
+# Run 4
+- ccs_power_max: 400.0
+  mcs_power_max: 1000.0
+  lpc_power_max: 100.0
+  bet_planning_logic: 'farthest_reachable'
+  transform_cp_to_parking: False
+  waiting_time_approximation: False
+  vehicle_profile_shares:
+    man_etgx: 1.0
+    man_tgx: 0.0
+  vehicles:
+    man_etgx:
+      charging_power_max: [400.0, 1000.0, 100.0]   # CCS, MCS, LPC
+      battery_energy_netto: 480
+      number_battery_packs: 6
+# Run 5
+- ccs_power_max: 400.0
+  mcs_power_max: 1000.0
+  lpc_power_max: 100.0
+  bet_planning_logic: 'farthest_reachable'
+  transform_cp_to_parking: False
+  waiting_time_approximation: True
+  vehicle_profile_shares:
+    man_etgx: 1.0
+    man_tgx: 0.0
+  vehicles:
+    man_etgx:
+      charging_power_max: [400.0, 1000.0, 100.0]   # CCS, MCS, LPC
+      battery_energy_netto: 480
+      number_battery_packs: 6
+# Charge point reservation
+# Run 6
+- ccs_power_max: 400.0
+  mcs_power_max: 1000.0
+  lpc_power_max: 100.0
+  bet_planning_logic: 'farthest_reachable'
+  transform_cp_to_parking: False
+  waiting_time_approximation: True
+  bet_booking_logic: 'reservation_simple'
+  cpo_booking_logic: 'reservation_basic_time'
+  vehicle_profile_shares:
+    man_etgx: 1.0
+    man_tgx: 0.0
+  vehicles:
+    man_etgx:
+      charging_power_max: [400.0, 1000.0, 100.0]   # CCS, MCS, LPC
+      battery_energy_netto: 480
+      number_battery_packs: 6
+
+## BET, heuristic planning
+# Run 7
+- ccs_power_max: 400.0
+  mcs_power_max: 1000.0
+  lpc_power_max: 100.0
+  bet_planning_logic: 'heuristic'
+  transform_cp_to_parking: False
+  waiting_time_approximation: False
+  vehicle_profile_shares:
+    man_etgx: 1.0
+    man_tgx: 0.0
+  vehicles:
+    man_etgx:
+      charging_power_max: [400.0, 1000.0, 100.0]   # CCS, MCS, LPC
+      battery_energy_netto: 480
+      number_battery_packs: 6
+# Run 8
+- ccs_power_max: 400.0
+  mcs_power_max: 1000.0
+  lpc_power_max: 100.0
+  bet_planning_logic: 'heuristic'
+  transform_cp_to_parking: False
+  waiting_time_approximation: True
+  vehicle_profile_shares:
+    man_etgx: 1.0
+    man_tgx: 0.0
+  vehicles:
+    man_etgx:
+      charging_power_max: [400.0, 1000.0, 100.0]   # CCS, MCS, LPC
+      battery_energy_netto: 480
+      number_battery_packs: 6
+
+## Variation of the vehicle model
+# Run 9
+- ccs_power_max: 400.0
+  mcs_power_max: 1000.0
+  lpc_power_max: 100.0
+  bet_vehicle_model: 'longitudinal'
+  battery_model: 'battery_model_nominal_voltage'
+  bet_planning_logic: 'heuristic'
+  transform_cp_to_parking: False
+  waiting_time_approximation: True
+  vehicle_profile_shares:
+    man_etgx: 1.0
+    man_tgx: 0.0
+  vehicles:
+    man_etgx:
+      charging_power_max: [400.0, 1000.0, 100.0]   # CCS, MCS, LPC
+      battery_energy_netto: 480
+      number_battery_packs: 6
+
+## Battery size variation
+# Run 10
+- ccs_power_max: 400.0
+  mcs_power_max: 1000.0
+  lpc_power_max: 100.0
+  bet_planning_logic: 'heuristic'
+  transform_cp_to_parking: False
+  waiting_time_approximation: True
+  vehicle_profile_shares:
+    man_etgx: 1.0
+    man_tgx: 0.0
+  vehicles:
+    man_etgx:
+      charging_power_max: [400.0, 1000.0, 100.0]   # CCS, MCS, LPC
+      battery_energy_netto: 320
+      number_battery_packs: 4
+# Run 11
+- ccs_power_max: 400.0
+  mcs_power_max: 1000.0
+  lpc_power_max: 100.0
+  bet_planning_logic: 'heuristic'
+  transform_cp_to_parking: False
+  waiting_time_approximation: True
+  vehicle_profile_shares:
+    man_etgx: 1.0
+    man_tgx: 0.0
+  vehicles:
+    man_etgx:
+      charging_power_max: [400.0, 1000.0, 100.0]   # CCS, MCS, LPC
+      battery_energy_netto: 640
+      number_battery_packs: 8

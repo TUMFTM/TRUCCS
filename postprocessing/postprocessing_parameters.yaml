@@ -1,3 +1,532 @@
-version https://git-lfs.github.com/spec/v1
-oid sha256:55a828ccd623b918971a814ebb30bcff1cd885d37ed36bc33deb1a238e1e2e60
-size 27657
+# Postprocessing parameters
+#
+#   1. What to run             folders, calculations, plot
+#   2. Calculation settings
+#   3. Single-run plots        3.1 activity plot | 3.2 tour profiles | 3.3 CPO profiles
+#   4. Batch plots             4.1 scenarios and shares | 4.2 layout and fonts | 4.3 - 4.7 one block per plot
+#
+# ~ means "not set" (automatic / built-in default) unless stated otherwise.
+
+
+# ══ 1. WHAT TO RUN ═══════════════════════════════════════════════════════════════════════
+
+## Batch root (the folder holding the numbered run subfolders) for calculations and batch
+## plots, or one run folder for the single-run plots.
+output_folder: output/software_x/11
+
+## Batch parameter file the runs were started with.
+parameter_variation: 'config/scenarios/batch_parameters_software_x.yaml'
+
+## Runs to process in the calculations, e.g. ['0', '1']. [] = all.
+subfolders_to_include: []
+
+## Calculations, executed in this order. Each writes <name>.csv into output_folder.
+calculations:
+  - cpo_utilization           # charge points in use / installed, charging power / site power
+  - parking_utilization       # parked trucks / parking spots of CPO sites and parking lots
+  - relative_trip_time_loss   # tour duration vs. the same tour in the diesel baseline run
+  - bet_final_activities      # trucks per activity at the end of the simulation
+  - bet_stop_stats            # energy recharged and time at stops per truck
+
+## Plot to generate (one per call), ~ = none.
+##   Single run (output_folder = one run folder):
+##     bet_activity_plot                     trucks per activity over time
+##     day_activity_plot                     the same for all trucks active on the logged day
+##     plot_bet_tour_profiles                SOC, power, velocity, driving times of single trucks
+##     plot_cpo_profiles                     chargers in use and power of single sites
+##   Batch (output_folder = batch root, needs the calculation in brackets):
+##     plot_relative_trip_time_loss_bar      [relative_trip_time_loss]
+##     plot_relative_trip_time_loss_boxplot  [relative_trip_time_loss]
+##     plot_cpo_utilization_bar              [cpo_utilization]
+##     plot_bet_stop_stats_bar               [bet_stop_stats]
+##     plot_bet_final_activities_stacked     [bet_final_activities]
+plot: ~
+
+
+# ══ 2. CALCULATION SETTINGS ══════════════════════════════════════════════════════════════
+
+# ── relative_trip_time_loss ──────────────────────────────────────────────────────────────
+
+## Batch parameters that must be equal in an electric run and its diesel baseline run.
+## Omitted = the parameters that differ between the diesel runs of the batch file.
+diesel_baseline_match_keys: ['bet_planning_logic', 'waiting_time_approximation', 'CIS_expansion_factor']
+
+## Per-truck losses above this value are outliers and left out of the run statistics
+## (fraction, 5.0 = 500 %). Omitted = no filter.
+relative_trip_time_loss_outlier_threshold: 5.0
+
+## Loss assigned to trucks that do not arrive (fraction), used by the penalized metric:
+## stuck = no reachable charger left, not_arrived = still on tour at the simulation end.
+## Omitted = these trucks are left out.
+relative_trip_time_loss_penalty_stuck: 5.0
+relative_trip_time_loss_penalty_not_arrived: 2.0
+
+
+# ══ 3. SINGLE-RUN PLOTS ══════════════════════════════════════════════════════════════════
+
+# ── 3.1 bet_activity_plot / day_activity_plot ────────────────────────────────────────────
+# Number of trucks per activity over time. Reads model_log / day_activity_log.
+
+## Data ------------------------------------------------------------------------------------
+## true = one line per group of activity_plot_activity_groups, false = one line per
+## activity of activity_plot_activities.
+activity_plot_combine: true
+
+## Groups: name -> activities, color, overlay_color (line of the overlay), label.
+## Order = legend order. Deselect a group by commenting it out.
+activity_plot_activity_groups:
+  # waiting:
+  #   activities: [waiting_for_start]
+  #   color: '#999999'
+  #   label: 'Waiting for start'
+  driving:
+    activities: [driving, driving_to_station, driving_from_station, prepare_driving]
+    color: '#0065BD'
+    overlay_color: '#0065BD'
+    label: 'Driving'
+  charging:
+    activities: [charging, charging_overnight, prepare_charging, prepare_charging_overnight]
+    color: '#A2AD00'
+    overlay_color: '#A2AD00'
+    label: 'Charging'
+  queueing:
+    activities: [queueing, queueing_overnight, queueing_for_parking]
+    color: '#E37222'
+    overlay_color: '#E37222'
+    label: 'Queueing'
+  parking:
+    activities: [parking, parking_after_charging, overnight_parking_after_charging]
+    color: '#64A0C8'
+    overlay_color: '#64A0C8'
+    label: 'Parking'
+  resting:
+    activities: [resting_after_charging, overnight_resting_after_charging]
+    color: '#999999'
+    overlay_color: '#999999'
+    label: 'Resting after charging'
+  # arrived:
+  #   activities: [arrived_destination]
+  #   color: '#808080'
+  #   label: 'Arrived at destination'
+  stuck:
+    activities: [stuck]
+    color: '#003359'
+    overlay_color: '#003359'
+    label: 'Unfeasible'
+
+## Single activities (BETActivity names), used with activity_plot_combine: false.
+## Order = legend order. Deselect an activity by commenting it out.
+activity_plot_activities:
+  # waiting_for_start:                {color: '#999999', label: 'Waiting for start'}
+  driving:                            {color: '#E37222', label: 'Driving'}
+  # driving_to_station:               {color: '#005293', label: 'Driving to station'}
+  # driving_from_station:             {color: '#003359', label: 'Driving from station'}
+  # prepare_driving:                  {color: '#DAD7CB', label: 'Preparing to drive'}
+  charging:                           {color: '#0065BD', label: 'Charging'}
+  # prepare_charging:                 {color: '#F7B11E', label: 'Preparing to charge'}
+  charging_overnight:                 {color: '#003359', label: 'Charging overnight'}
+  # prepare_charging_overnight:       {color: '#C9D24C', label: 'Preparing to charge overnight'}
+  queueing:                           {color: '#A2AD00', label: 'Queueing'}
+  queueing_overnight:                 {color: '#003359', label: 'Queueing overnight'}
+  queueing_for_parking:               {color: '#98C6EA', label: 'Queueing for parking'}
+  parking:                            {color: '#A2AD00', label: 'Parking'}
+  # parking_after_charging:           {color: '#8DBAD8', label: 'Parking after charging'}
+  # overnight_parking_after_charging: {color: '#3070B3', label: 'Parking overnight after charging'}
+  resting_after_charging:             {color: '#98C6EA', label: 'Resting after charging'}
+  # overnight_resting_after_charging: {color: '#6E9EB6', label: 'Resting overnight after charging'}
+  # arrived_cpo:                      {color: '#69085A', label: 'Arrived at CPO'}
+  # arrived_parking:                  {color: '#B55CA5', label: 'Arrived at parking'}
+  # arrived_depot:                    {color: '#808080', label: 'Arrived at depot'}
+  # arrived_destination:              {color: '#000000', label: 'Arrived at destination'}
+  stuck:                              {color: '#000000', label: 'Unfeasible'}
+  # idle:                             {color: '#CCCCCC', label: 'Idle'}
+
+## Overlay (bet_activity_plot only): additionally draw all trucks active on the logged day
+## (day_activity_log), i.e. including trucks that started the day before.
+activity_plot_overlay_day_activity: true
+activity_plot_overlay_linestyle: ':'
+activity_plot_overlay_single_legend_entry: true           # true = one legend entry for all overlay lines
+activity_plot_overlay_label: 'All trucks active on day 2'              # name of that single entry
+activity_plot_overlay_label_suffix: ' (all trucks of 2nd day)'         # appended per activity otherwise
+
+## Axes ------------------------------------------------------------------------------------
+activity_plot_x_label: 'Simulated Time'
+activity_plot_x_tick_format: '%H:%M'             # strftime codes, {day} = simulation day
+activity_plot_x_day_row: 'Day {day}'             # second label row, once per day; ~ = off
+activity_plot_y_label: 'Number of BET agents in the simulation in $10^3$'
+activity_plot_y_divisor: 1000                    # counts are divided by this
+activity_plot_y_limits: [-0.1, 8]                # in the plotted unit
+activity_plot_y_tick_step: 1
+
+## Figure and styling ----------------------------------------------------------------------
+activity_plot_figure_size_mm: [90, 80]           # [width, height]
+activity_plot_title: ''
+activity_plot_legend_title: ''
+activity_plot_legend_location: 'top'             # 'top' | 'right'
+activity_plot_legend_columns: 2
+activity_plot_legend_frame: false
+activity_plot_font_sizes:                        # pt
+  title: 9
+  axis_label: 8
+  ticks: 8
+  legend: 8
+  legend_title: 9
+  day_row: ~                                     # ~ = as ticks
+activity_plot_line_widths:                       # pt
+  main: 0.8
+  overlay: 0.8
+  grid: 0.5
+  axes: 0.6
+
+## Output ----------------------------------------------------------------------------------
+activity_plot_output_name: 'bet_activity_plot'   # file name without extension
+activity_plot_export_formats: ['pdf', 'svg']
+activity_plot_png_dpi: 600
+
+
+# ── 3.2 plot_bet_tour_profiles ───────────────────────────────────────────────────────────
+# KPIs of single trucks over their tour, one panel per truck. Reads bet_state_log.
+# -> bet_tour_profiles.svg / .pdf
+
+## Data ------------------------------------------------------------------------------------
+## AgentIDs (one panel each), or 'auto' = tour_profiles_n_auto (1-3) arrived trucks with
+## charging, queueing and a break; the chosen IDs are printed.
+tour_profiles_agent_ids: [30943]
+tour_profiles_n_auto: 1
+tour_profiles_labels: false                      # list of panel titles | false = none | omitted = 'Truck <AgentID>'
+
+## KPIs to draw, in legend order. Deselect by commenting out.
+tour_profiles_kpis:
+  - soc                   # state of charge in %
+  - charging_power        # charger power in kW
+  - velocity              # km/h
+  - time_driving          # driving time since the last break in h
+  - total_time_driving    # daily driving time in h
+  # - distance            # distance traveled on the route in km
+  - elevation             # elevation of the route in m
+
+## KPIs drawn on one common y-axis (0-1), each scaled by a power of ten named in the axis
+## label. KPIs not listed get their own axis. [] = no common axis.
+tour_profiles_shared_axis_kpis: [soc, charging_power, velocity, time_driving, total_time_driving, distance]
+## KPIs of one unit alone (a single KPI, or just the two driving times) keep their own axis.
+## Divisor per unit on the common axis in place of the power of ten (velocity: 90 -> 0.5 =
+## 45 km/h). Units: soc, power, velocity, clock, distance, elevation. ~ = automatic.
+tour_profiles_shared_axis_scale:
+  soc: ~
+  power: ~
+  velocity: ~
+  clock: ~
+
+## Phases to shade. break = parking or resting with driving-time credit.
+tour_profiles_phases: [driving, charging, queueing, break]
+
+## Axes ------------------------------------------------------------------------------------
+tour_profiles_x_axis: 'time'                     # 'time' (hour of day) | 'distance' (km)
+## [start, end]: 'HH:MM' or hours counted from midnight of the departure day
+## (31.5 = 07:30 the next day); km over distance.
+tour_profiles_x_limits: [8.55, 34.10833333]
+tour_profiles_x_tick_step: 1                     # hours or km
+tour_profiles_x_tick_format: 'HH:MM'             # 'HH' (09) | 'HH:MM' (09:00)
+tour_profiles_x_tick_rotation: 45                # degrees, 0 = upright
+tour_profiles_x_grid: true                       # light vertical line at every labeled tick
+tour_profiles_x_minor_ticks: 1                   # tick marks between two labeled ticks; 0 / ~ = none
+tour_profiles_x_minor_grid: true                 # light vertical line at those too
+## Per axis: shared, elevation, and for KPIs with their own axis soc, power, velocity,
+## clock, distance.
+tour_profiles_y_limits:
+  shared: [0, 1]
+  elevation: [0, 1000]
+tour_profiles_y_tick_step:
+  shared: ~
+  elevation: ~
+## Tick marks between two labeled y ticks, per axis; 0 / ~ = none. With
+## tour_profiles_y_minor_grid the left axis gets a light horizontal line at them.
+tour_profiles_y_minor_ticks:
+  shared: 1
+  elevation: 1
+tour_profiles_y_minor_grid: true
+## Axis description in place of the default, per axis; ~ = default. shared: the whole text,
+## "\n" in double quotes = new line.
+tour_profiles_y_labels:
+  shared: ~
+  elevation: ~
+
+## Figure and styling ----------------------------------------------------------------------
+tour_profiles_figure_size_mm: [180, 80]          # [width, height]; height ~ = automatic
+## Rectangle inside the axes of every panel in mm. Equal values in
+## cpo_profiles_plot_window_mm make both figures line up.
+tour_profiles_plot_window_mm: {left: 30.9, width: 130, height: ~}
+tour_profiles_font_sizes:                        # pt
+  axis_label: 11
+  ticks: 10
+  legend: 10
+  title: 11
+tour_profiles_line_widths:                       # pt
+  kpis: 0.8
+  grid: 0.4
+  axes: 0.6
+tour_profiles_draw_order: [elevation, charging_power, total_time_driving, time_driving, velocity, soc]   # bottom layer first
+## Per KPI: line color, line style, legend label, color of its axis description.
+tour_profiles_kpi_styles:
+  soc:                {color: '#0065BD', linestyle: '-',  label: 'State of Charge', axis_color: '#000000'}
+  charging_power:     {color: '#A2AD00', linestyle: '-',  label: 'Charging Power', axis_color: '#000000'}
+  velocity:           {color: '#E37222', linestyle: '-',  label: 'Velocity', axis_color: '#000000'}
+  time_driving:       {color: '#000000', linestyle: '--', label: 'Driving time since last break', axis_color: '#000000'}
+  total_time_driving: {color: '#000000', linestyle: ':',  label: 'Daily driving time', axis_color: '#000000'}
+  elevation:          {color: '#003359', linestyle: '-',  label: 'Elevation', axis_color: '#000000'}
+  # distance:         {color: '#C8C4B2', linestyle: '-',  label: 'Distance traveled'}
+tour_profiles_phase_colors:
+  driving:  '#F2F2F2'
+  charging: '#D5EDFF'
+  queueing: '#FFDDDD'
+  break:    '#F9E3D3'
+tour_profiles_phase_labels:
+  driving:  'Driving'
+  charging: 'Charging'
+  queueing: 'Queueing'
+  break:    'Break'
+tour_profiles_legend_location: 'top'             # 'top' | 'bottom'
+tour_profiles_legend_rows: 2
+
+
+# ── 3.3 plot_cpo_profiles ────────────────────────────────────────────────────────────────
+# KPIs of single charging sites over the time of day, one panel per site.
+# Reads cpo_state_log and cpo_property_log. -> cpo_profiles.svg / .pdf
+
+## Data ------------------------------------------------------------------------------------
+## AgentIDs (one panel each), or 'auto' = cpo_profiles_n_auto (1-3) sites with every charger
+## type at the median / quartiles of the time utilization; the chosen IDs are printed.
+cpo_profiles_agent_ids: [113]
+cpo_profiles_n_auto: 1
+cpo_profiles_labels: false                       # list of panel titles | false = none | omitted = 'CPO <AgentID>'
+
+## KPIs to draw, in legend order. Deselect by commenting out.
+cpo_profiles_kpis:
+  # - utilization_time    # charge points in use / installed in %
+  # - utilization_power   # charging power / site power limit in %
+  - chargers_mcs          # MCS charge points in use
+  - chargers_ccs          # CCS charge points in use
+  - chargers_lpc          # LPC charge points in use
+  - site_power            # charging power of the site in kW
+  - power_mcs             # charging power per charger type in kW, stacked areas
+  - power_ccs
+  - power_lpc
+  - parking_spots         # parking spots of the site in use
+
+## Dashed lines at the installed number of chargers / parking spots and the site power limit.
+cpo_profiles_capacity_lines: true
+
+## Axes ------------------------------------------------------------------------------------
+## [start, end]: 'HH:MM' or hours counted from midnight of the first logged day.
+cpo_profiles_x_limits: [8.55, 34.10833333]
+cpo_profiles_x_tick_step: 1                      # hours
+cpo_profiles_x_tick_format: 'HH:MM'              # 'HH' (09) | 'HH:MM' (09:00)
+cpo_profiles_x_tick_rotation: 45                 # degrees, 0 = upright
+cpo_profiles_x_grid: true                        # light vertical line at every labeled tick
+cpo_profiles_x_minor_ticks: 1                    # tick marks between two labeled ticks; 0 / ~ = none
+cpo_profiles_x_minor_grid: true                  # light vertical line at those too
+## Per axis: utilization (%), chargers (counts and parking spots), power.
+cpo_profiles_y_limits:
+  utilization: [~, ~]
+  chargers: [~, 55]
+  power: [~, ~]
+cpo_profiles_y_tick_step:
+  utilization: ~
+  chargers: 5
+  power: 1
+## Unit of the power axis as a power of ten of kW (3 = MW). Limits and tick step of the
+## power axis are given in this unit.
+cpo_profiles_power_exponent: 3
+cpo_profiles_axis_labels:
+  utilization: 'Utilization in %'
+  chargers: "Number of chargers\nor parking spots"
+  power: 'Power in $10^3$kW'
+
+## Figure and styling ----------------------------------------------------------------------
+cpo_profiles_figure_size_mm: [180, 80]           # [width, height]; height ~ = automatic
+cpo_profiles_plot_window_mm: {left: 30.9, width: 130, height: 42.5}   # see tour_profiles_plot_window_mm
+cpo_profiles_font_sizes:                         # pt
+  axis_label: 11
+  ticks: 10
+  legend: 10
+  title: 11
+cpo_profiles_line_widths:                        # pt
+  kpis: 0.8
+  grid: 0.4
+  axes: 0.6
+## Per KPI: line color, line style, legend label (stacked areas: color and label only).
+cpo_profiles_kpi_styles:
+  utilization_time:  {color: '#0065BD', linestyle: '-', label: 'Time utilization'}
+  utilization_power: {color: '#003359', linestyle: '-', label: 'Power utilization'}
+  chargers_mcs:      {color: '#003359', linestyle: '-', label: 'MCS in use'}
+  chargers_ccs:      {color: '#0065BD', linestyle: '-', label: 'CCS in use'}
+  chargers_lpc:      {color: '#98C6EA', linestyle: '-', label: 'LPC in use'}
+  site_power:        {color: '#A2AD00', linestyle: '-', label: 'Site charging power'}
+  power_mcs:         {color: '#BFE1FF', label: 'MCS power'}
+  power_ccs:         {color: '#F9E3D3', label: 'CCS power'}
+  power_lpc:         {color: '#F2F2F2', label: 'LPC power'}
+  parking_spots:     {color: '#E37222', linestyle: '-', label: 'Parking spots in use'}
+## Legend entries in this order, filled column by column; 'installed' = the capacity lines.
+cpo_profiles_legend_order: [chargers_mcs, chargers_ccs, chargers_lpc, parking_spots, site_power, installed, power_mcs, power_ccs, power_lpc, utilization_time, utilization_power]
+cpo_profiles_legend_location: 'top'              # 'top' | 'bottom'
+cpo_profiles_legend_rows: 3
+
+
+# ══ 4. BATCH PLOTS ═══════════════════════════════════════════════════════════════════════
+# One bar or box per scenario, grouped in one block per electrification share.
+
+# ── 4.1 Scenarios and electrification shares (all batch plots) ───────────────────────────
+
+## Scenarios to plot, in this order. A key names the batch parameters of a scenario; every
+## plot prints the valid keys as "Available groups:". [] = all scenarios.
+## Per scenario: label, color, hatch ('////', '..', 'xx', ...), values_inside (true = value
+## labels inside the bar).
+groups_to_include:
+  'bet_planning_logic=farthest_reachable, waiting_time_approximation=False, 480 kWh':
+    label: "FR, no comm., 480 kWh"
+    color: '#64A0C8'
+  'bet_planning_logic=farthest_reachable, waiting_time_approximation=True, 480 kWh':
+    label: "FR, BET-CPO comm., 480 kWh"
+    color: '#64A0C8'
+  'bet_planning_logic=farthest_reachable, waiting_time_approximation=True, bet_booking_logic=reservation_simple, cpo_booking_logic=reservation_basic_time, 480 kWh':
+    label: "FR, reservation, 480 kWh"
+    color: '#64A0C8'
+  'bet_planning_logic=heuristic, waiting_time_approximation=False, 480 kWh':
+    label: "Heuristic, no comm., 480 kWh"
+    color: '#0065BD'
+  'bet_planning_logic=heuristic, waiting_time_approximation=True, battery_energy_netto=320':
+    label: "Heuristic, BET-CPO comm., 320 kWh"
+    color: '#98C6EA'
+    hatch: '..'
+  'bet_planning_logic=heuristic, waiting_time_approximation=True, 480 kWh':
+    label: "Heuristic, BET-CPO comm., 480 kWh"
+    color: '#0065BD'
+    hatch: '/././'
+  'bet_planning_logic=heuristic, waiting_time_approximation=True, battery_energy_netto=640':
+    label: "Heuristic, BET-CPO comm., 640 kWh"
+    color: '#003359'
+    hatch: '..'
+
+## Scenarios to drop on top of the selection above (same keys).
+relative_trip_time_loss_exclude_groups: []
+
+## Display text of parameter values in automatically built scenario labels.
+legend_labels:
+  battery_energy_netto:
+    480: '480 kWh'
+    600: '600 kWh'
+    800: '800 kWh'
+    1000: '1000 kWh'
+    1200: '1200 kWh'
+  destination_charging_enabled:
+    true: 'dest. charging'
+    false: 'no dest. charging'
+
+## Electrification share (fraction) of a batch that does not vary it.
+share_electrified_constant: 0.15
+
+## Fleet size that corresponds to 100 % electrification (converts n_bet into a share).
+n_bet_total_reference: 133835
+
+## Label of a share block: a format string with {share} in %, or share -> text.
+share_block_label:
+  0.1: "Pessimistic electrification\n(10 %)"
+  0.15: "Moderate electrification\n(15 %)"
+  0.2: "Optimistic electrification\n(20 %)"
+
+
+# ── 4.2 Layout and fonts (all batch plots) ───────────────────────────────────────────────
+
+## Saved figure size in inches; a plot's own <plot>_figure_size_mm takes precedence.
+figure_width_in: 3.54
+figure_height_in: ~
+
+## Rectangle inside the axes of the bar charts in mm, so stacked figures line up. ~ = off.
+bar_plot_window_mm: {left: 17.5, width: 71.5, top: 2.0, height: 47.0}
+
+## Scenario names of the bar charts: 'axis' = under every bar, 'legend' = in a legend.
+bar_lever_labels: 'axis'
+bar_lever_label_rotation: 60                     # degrees
+
+## Font sizes in pt.
+axis_label_fontsize: 10
+tick_label_fontsize: 10
+legend_fontsize: 10
+annotation_fontsize: 12                          # values written on the bars
+legend_labelspacing: 0.25                        # row spacing, in font sizes
+legend_borderpad: 0.3                            # padding inside the legend frame
+
+
+# ── 4.3 plot_relative_trip_time_loss_bar ─────────────────────────────────────────────────
+# Run-level relative trip time loss per scenario. Reads relative_trip_time_loss.csv.
+# -> relative_trip_time_loss[_penalized|_censored]_bar_<statistic>.svg / .pdf
+
+## Loss metric of this plot and the boxplot (4.4):
+##   'plain'      only trucks that arrived
+##   'penalized'  trucks that did not arrive enter with the penalties of section 2
+##   'censored'   trucks still on tour enter with the loss accumulated so far (lower bound),
+##                stuck trucks with the stuck penalty
+relative_trip_time_loss_metric: 'censored'
+
+trip_time_loss_bar_statistic: 'mean'             # 'mean' | 'median' | 'std' | 'cv' over the trucks of a run
+trip_time_loss_bar_shares: [~]                   # fractions, e.g. [0.1, 0.15]; [~] = all
+trip_time_loss_bar_annotate_values: true
+trip_time_loss_bar_ylim: [0, 120]
+trip_time_loss_bar_ystep: 20
+trip_time_loss_bar_ylabel: "Average relative trip time\nloss to diesel truck in %"
+trip_time_loss_bar_figure_size_mm: [90, 100]     # [width, height]
+
+
+# ── 4.4 plot_relative_trip_time_loss_boxplot ─────────────────────────────────────────────
+# Per-truck distribution of the relative trip time loss per scenario. Reads the
+# bet_trip_times_all.csv of every run.
+# -> relative_trip_time_loss[_penalized|_censored]_boxplot.svg / .pdf
+
+trip_time_loss_box_shares: [0.1, 0.15, 0.2]      # fractions
+trip_time_loss_box_showfliers: false
+trip_time_loss_box_yscale: 'symlog'              # 'linear' | 'log' | 'symlog'
+trip_time_loss_box_symlog_linthresh: 10          # symlog: linear within +- this value
+trip_time_loss_box_ylim: [-400, 400]
+trip_time_loss_box_ylabel: "Relative trip\ntime loss to\ndiesel truck in %"
+
+
+# ── 4.5 plot_cpo_utilization_bar ─────────────────────────────────────────────────────────
+# Fleet-wide charger utilization per scenario. Reads cpo_utilization.csv.
+# -> cpo_utilization_<time|power>_bar.svg / .pdf
+
+cpo_utilization_bar_metric: 'utilization_time'   # 'utilization_time' | 'utilization_power'
+cpo_utilization_bar_shares: ~                    # fractions; ~ = all
+cpo_utilization_bar_annotate_values: true
+cpo_utilization_bar_ylim: [0, 60]
+cpo_utilization_bar_ystep: 10
+cpo_utilization_bar_ylabel: "Charger utilization\nin terms of time in %"
+cpo_utilization_bar_figure_size_mm: [90, 100]    # [width, height]
+
+
+# ── 4.6 plot_bet_stop_stats_bar ──────────────────────────────────────────────────────────
+# Energy recharged or time at stops per scenario. Reads bet_stop_stats.csv.
+# -> bet_stop_stats_<metric>_bar.svg / .pdf
+
+## 'energy_recharged_mean' (kWh per truck) | 'energy_recharged_total' (MWh)
+## 'stop_time_mean' (h per truck)          | 'stop_time_total' (10^3 h)
+## 'queue_time_mean'                       | 'queue_time_total'
+bet_stop_stats_bar_metric: 'stop_time_total'
+bet_stop_stats_bar_shares: ~                     # fractions; ~ = all
+bet_stop_stats_bar_annotate_values: true
+bet_stop_stats_bar_ylim: [0, 300]
+bet_stop_stats_bar_ystep: ~
+bet_stop_stats_bar_ylabel: "Total time spent\nat stops in $10^3$ h"
+bet_stop_stats_bar_figure_size_mm: [90, 100]     # [width, height]
+
+
+# ── 4.7 plot_bet_final_activities_stacked ────────────────────────────────────────────────
+# Share of trucks arrived, in operation and stuck at the simulation end per scenario.
+# Reads bet_final_activities.csv. -> bet_final_activities_stacked.svg / .pdf
+
+electrification_rate_to_plot: 0.15               # fraction; the closest share in the data is used
+
+## Names of the three categories.
+# category_labels:
+#   arrived:      'Successful'
+#   in_operation: 'In operation'
+#   stuck:        'Infeasable'

@@ -1,3 +1,29 @@
-version https://git-lfs.github.com/spec/v1
-oid sha256:e45c815a58493c8b06af7b22183ddb6a9e39a3805f172f57b174d30bd4301d72
-size 1373
+# Nominal cell capacity [Ah] - Ank et al. 2023 - Tesla 4680 cell
+cell_capacity_nom: 22.078     #22.489
+# Nominal cell voltage [V] - Ank et al. 2023 - Tesla 4680 cell
+cell_voltage_nom: 3.7
+# Minimal cell voltage [V] - Ank et al. 2023 - Tesla 4680 cell
+cell_voltage_min: 3.328
+# Maximum cell voltage [V] - Ank et al. 2023 - Tesla 4680 cell
+cell_voltage_max: 4.2
+# # Energy density [Wh/kg] - Calculated based on cell capacity and mass
+# energy_density: 232.5
+# Cell mass [kg] - Ank et al. 2023 - Tesla 4680 cell
+cell_mass: 0.3559
+# Upper SOC limit
+soc_max: 0.97  # Upper SOC limit [ID3 Paper]
+# Cell Start Temperature [K]
+cell_start_temp: 293.15
+# Cell to pack ratio for weight estimation - Wassiliadis et al 2022 (VW id3)
+cell_to_pack_ratio: 0.59
+# Threshold for SOC close to 100% for charging stop to prevent endless loop due to decreasing delta_soc or c_rate close to zero
+soc_threshold_charging_stop: 0.01 #1e-2
+
+# # Temperature for internal resistance:
+# resistance_internal: 'resistance/Ohm'
+
+# Data for inner resistance, OCV, charging profile:
+resistance_internal: 'data/illustrative_example/battery_properties/NMC_4680_resistance.csv'
+ocv_charge: 'data/illustrative_example/battery_properties/NMC_4680_OCV_charge.csv'
+ocv_discharge: 'data/illustrative_example/battery_properties/NMC_4680_OCV_discharge.csv'
+CCCV: 'data/illustrative_example/battery_properties/CCCV.csv'

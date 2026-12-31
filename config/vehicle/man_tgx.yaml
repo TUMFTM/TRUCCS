@@ -1,3 +1,75 @@
-version https://git-lfs.github.com/spec/v1
-oid sha256:34429ab00c8b38dc9f1eac3f965200f61619bc9934f1a2e0424493432202aae9
-size 2743
+# Vehicle parameters
+# Name
+name: "MAN TGX"
+# Drag coefficient - Earl et al.:
+c_w: 0.6          # 0.55
+# Rolling resistance - Earl et al. 2023 and Delgado et al. 2017
+c_rr: 0.0055
+# Dynamic wheel radius [m] - Wolff et al.:
+r_dyn: 0.4465
+# Vehicle max mass [kg]:  4x2: 42t, 6x2: 44t
+vehicle_mass_max: 40000
+# Rotational mass factor - Fahrzeugdynamik Breuer 2015:
+rotational_mass_factor: 1.09
+# Vehicle mass empty ICE engine [kg]:
+vehicle_mass_empty: 8362
+# Trailer mass without load [kg]:
+trailer_mass_empty: 6350
+# Gear ratio -  - Schneider et al.:
+vehicle_gear_ratio: 4
+# Vehicle height [m] - Earl et al.:
+vehicle_height: 4
+# Vehicle width [m] - Earl et al.:
+vehicle_width: 2.5
+# Vehicle length [m]: https://www.arnold-spedition.de/abmessungen-lkw/
+vehicle_length: 16.50
+# Auxiliary consumers [W] - Teichert et al. 2023 & Schneider et al. 2023:
+power_aux_consumers: 2300
+# Charging efficiency - Teichert et al. 2023 (Techno-economic cell selection ...) & Heintzel et al 2025
+efficiency_charging: 0.93
+# Efficiency drivetrain - Earl et al.:
+efficiency_drivetrain: 0.85
+# Maximum vehicle velocity [km/h]:
+velocity_max: 80
+# Continuous power of electric machine [kW]: (Mercedes eActros 600 - https://www.mercedes-benz-trucks.com/de/de/trucks/eactros-600.html#eactros600_technical-data)
+power_em_continuous: 400
+# Peak power of electric machine [kW]: (Mercedes eActros 600 - https://www.mercedes-benz-trucks.com/de/de/trucks/eactros-600.html#eactros600_technical-data)
+power_em_max: 600
+# Maximum torque electric machine [Nm]:
+torque_max: 1250
+# Maximum brake force at wheel[N] - Zähringer et al. 2022:
+force_break_max: 22500
+
+# Consunmption parametrization set to 0.0, as ice trucks are not supposed to charge
+consumption_zero_mass: 0.0  # [kWh/km]
+consumption_slope_mass: 0.0 # [kWh/km/kg]
+consumption_urban_factor: 0.0
+
+## Keep those values for consistency, but they are not used for ICE trucks
+# Efficiency power electronics
+efficiency_pe: 1.0
+# Efficiency electric machine inclusive power electronics (inverter, electric machine, transmission):
+efficiency_em: 1.0
+# Efficiency gears:
+efficiency_gear: 1.0
+
+# Powertrain type: 'electric' or 'ice'
+powertrain_type: 'ice'
+
+# Battery parameters:
+# Battery energy [kWh]:
+battery_energy_netto: 1000
+# Number of battery packs:
+number_battery_packs: 0
+# Battery type: (https://www.klimafreundliche-nutzfahrzeuge.de/fahrzeugdatenbank/man-etgx/, 07.02.2026)
+battery_cell_type: "none"
+# Nominal Voltage [V] - Schneider et al.:
+vehicle_voltage: 800
+
+# MCS possible? 0-no, 1-yes
+mcs_enabled: True
+# Maximum charging power of vehicle [CCS, MCS] [kW] (also keep for consistency, but not used for ICE trucks):
+charging_power_max: 
+- 400.0     # CCS
+- 1000.0    # MCS
+- 150.0     # Overnight/LowPowerCharging

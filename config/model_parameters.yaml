@@ -1,3 +1,377 @@
-version https://git-lfs.github.com/spec/v1
-oid sha256:eb6c135581341305a0b0db1dcfc7c55923748ede25dfba11e9c1bf5f8c068785
-size 36450
+## Natural constants and variables
+g_force: 9.81       # m/s^2
+rho_air: 1.225      # kg/m^3
+
+
+## Data paths:
+# BET population for BET initialization:
+data_bet_population_initialization: 'data/illustrative_example/population/truck_flows/truck_flows_germany.csv'
+# BET start time distribution for BET initialization:
+data_bet_start_time_distribution: 'data/illustrative_example/population_characteristics/bet_start_time_distribution_balke.csv'
+# BET payload distribution depending on trip length for BET initialization:
+data_bet_payload_distribution: 'data/illustrative_example/population_characteristics/payload_distribution.csv'
+# BET average velocity distribution:
+data_bet_velocity_avg_distribution: 'data/illustrative_example/population_characteristics/vehicle_avg_velocities.csv'
+# BET acceleration distribution:
+data_bet_acceleration_distribution: 'data/illustrative_example/population_characteristics/vehicle_acceleration_profile.csv'
+# Battery C-rate charging curve:
+data_battery_c_rate_curve: 'data/illustrative_example/battery_properties/c_rate_charging_curve.csv'
+# Truck profile paths:
+truck_profiles_path: 'config/vehicle/'
+# Battery profile paths:
+battery_profiles_path: 'config/battery/'
+# Charging infrastructure:
+data_charging_infrastructure: 'data/illustrative_example/road_network/hdv_charging_infrastructure_germany_2035.csv'
+# Parking lots (DATEX II ITP XML):
+data_parking_lots: 'data/illustrative_example/road_network/public_parking_sites_hdv_germany_20260607.xml'
+# State borders of areas in Germany:
+state_borders: 'data/illustrative_example/road_network/border_germany_states.geojson'
+# NUTS Regions:
+nuts_regions: "data/illustrative_example/road_network/NUTS_RG_01M_2021_4326.geojson"
+
+
+## File names and directories:
+cpo_list: 'data/illustrative_example/initialization/cpo_list_015.parquet'
+bet_list: 'data/illustrative_example/initialization/bet_list_015.parquet'
+parking_list: 'data/illustrative_example/initialization/parking_list_015.parquet'
+bet_state_log: './output/bet_state_log.parquet'
+# bet_state_log_columns: ['start_time', 'activity']             # Optional: restrict bet_state_log to just these columns
+cpo_state_log: './output/cpo_state_log.parquet'
+parking_state_log: './output/parking_state_log.parquet'
+bet_property_log: './output/bet_property_log.parquet'
+cpo_property_log: './output/cpo_property_log.parquet'
+parking_property_log: './output/parking_property_log.parquet'
+model_log: './output/model_log.parquet'
+day_activity_log: './output/day_activity_log.parquet'
+
+
+## Preprocessing specific settings:
+# GraphHopper server URL for BET agent routing
+graphhopper_url: 'http://xxx.xxx.xxx.xx:8989'   # VM GraphHopper server
+# graphhopper_url: 'http://localhost:8989'      # Local GraphHopper server
+routing_profile: 'cp_truck_40t'                 # 'cp_truck_40t', Use custom profile which must be initialized in the graphhopper routing
+n_workers_routing: 10                           # Number of parallel workers for routing calculation in preprocessing (can be set to None to use all available cores, but can lead to memory issues if too many parallel routings are calculated)
+routing_batch_size: 500                         # Number of routing requests per batch
+enable_elevation_data: True                     # Whether to use elevation data in routing
+truck_traffic_simarea_output_file: 'data/illustrative_example/population/truck_flows/truck_flows_germany.csv'
+truck_traffic_simarea_input_file: 'data/illustrative_example/population/hdv_interconnection_traffic_data_europe_2023.csv'
+# truck_traffic_simarea_input_file: 'data/population/traffic_raw/traffic_flow_europe_aggregated.csv'
+
+# Road grid to find road snapping points in GraphHopper and avoid non-routable locations in the NUTS3 regions:
+road_grid_cache: 'data/illustrative_example/road_network/nuts3_road_grids_europe.pkl'  # Cache file for road grid
+road_grid_size_m: 800                                             # Size of road grid cells in meters
+
+boundary_offset_before_entry_m: 3000            # Distance in meters before the area entry point, where the BET can start its route, if crossing the simulation area boundary
+boundary_offset_after_exit_m: 1000              # Distance in meters after the area exit point, where the BET can end its route, if crossing the simulation area boundary
+
+## Model Preprocessing settings:
+# Truck traffic input file column names
+traffic_flow_origin_region_col: 'origin_region'
+traffic_flow_destination_region_col: 'destination_region'
+traffic_flow_num_tours_total_col: 'num_tours_total'
+traffic_flow_num_tours_loaded_col: 'num_tours_loaded'
+traffic_flow_num_tours_unloaded_col: 'num_tours_unloaded'
+traffic_flow_identifier_col: 'id'
+
+# BET initialization preprocessing route:
+multiple_route_alternatives: 3                # Number of alternative routes to request from GraphHopper for the BET initialization routing (set to 0 to disable alternative route calculation, which can speed up the preprocessing significantly if not needed). Remember to downsize the batch size to account for increased amount of memory needed for multiple route alternatives.
+working_days: 252                             # Number of working days in a year (used for annualization of truck tours)
+bet_initialization_enable_route_processing: True
+calculate_detour: True                        # Whether charging stations carry the detour to/from the route. False models every station as if it sat on the route: preprocessing writes zero detour legs into bet_list, AND at runtime the agent skips the driving_to_station/driving_from_station phases entirely (so it pays neither time nor SOC for the detour). No longer a performance setting - the legs are read straight out of the SPT reachability maps, so computing them is free.
+calculate_detour_parking_lots: True           # Same for parking lots, preprocessing side only (there is no runtime counterpart; parking detours are gated by calculate_detour at runtime).
+# Distance parameters [km]:
+min_route_distance: 50                        # Minimum route distance within the simulation area for a BET to be considered for simulation
+min_route_distance_total: 320                 # Minimum total route distance (including outside the simulation area) for a BET to be considered for simulation
+max_intermediate_area_excursion_km: 200       # Maximum length of a mid-route stretch outside the simulation area (e.g. a detour through a neighboring, non-charging-mapped country) before the route is truncated at the exit preceding it; the route's actual origin/destination may still legitimately lie outside the area (see distance_before_area_entry/distance_after_area_exit), this only guards against re-entering after a long intermediate excursion
+# Payload for Population [kg]:
+payload_std_factor: 0.5                       # Standard deviation factor (gets multiplied with the mean payload value to get the standard deviation)
+
+## Charging infrastructure preprocessing settings:
+cpo_max_detour_time: 300                      # seconds, maximum detour time to consider a CPO reachable for a BET
+parking_max_detour_time: 300                  # seconds, maximum detour time to consider a parking lot reachable for a BET
+
+
+## Simulation specific settings:
+model_seed: ~
+start_time_simulation: '2026-10-07 00:00:00'  # Must not be changed between preprocessing and simulation
+timezone_simulation: 'Europe/Berlin'          # Timezone for the simulation
+simulate_number_of_days: 3                    # Enable multi-day simulation (number of days to simulate, e.g., 3 for 3 days, ~ or 1 for single day)
+log_day_index: 2                              # Which simulated day (1-based) is the one of interest: only this day's BET cohort gets logged, even if some of them are still active on later days. CPO/parking logging runs from the start of this day through the end of the simulation.
+dt: 30                                        # Timestep per tick in sec (60 must be devidable by it)
+data_storing_frequency: 3500000               # Once (steps since last storing * currently active logged agents) reaches x, the data will be written to a .parquet and memory cleared (~number of rows in the log files); storing gets less frequent as trucks leave the simulation
+storing_frequency_model: 1000                 # Every x steps the model-level logs (model_log, day_activity_log) will be written to a .parquet and memory cleared
+battery_model_substeps: 1                     # Number of substeps for the battery model (e.g., 2 means that battery model specific calculations are calculated within one tick in two substeps (delta_t=dt/battery_model_substeps=30s/2=15s) to increase accuracy of the battery model). Must be a positive integer and not 0.
+
+# Simulation world area (multipolygon): ['Bayern', 'Baden-Württemberg', 'Hessen', 'Rheinland-Pfalz']  # must be in this format, even if its only one area
+simulation_area_name:
+- DE-BW    # Baden-Württemberg
+- DE-BY    # Bayern
+- DE-BE    # Berlin
+- DE-BB    # Brandenburg
+- DE-HB    # Bremen
+- DE-HH    # Hamburg
+- DE-HE    # Hessen
+- DE-NI    # Niedersachsen
+- DE-MV    # Mecklenburg-Vorpommern
+- DE-NW    # Nordrhein-Westfalen
+- DE-RP    # Rheinland-Pfalz
+- DE-SL    # Saarland
+- DE-SN    # Sachsen
+- DE-ST    # Sachsen-Anhalt
+- DE-SH    # Schleswig-Holstein
+- DE-TH    # Thueringen
+
+# World bounding in geo coordinates ("EPSG:4326")
+lon_min_world: 5.0
+lon_max_world: 16.0
+lat_min_world: 47.0
+lat_max_world: 56.0
+
+# Logging settings
+enable_agent_logging: True                  # Master switch for enabling agent and model logging. If False, no agent type and model logs are logged regardless of the per-type flags below.
+enable_bet_logging: True                    # Enable the log of BET agents (BET agent properties and states) in the simulation. If False, no BET agent is logged regardless of the other BET logging flags.
+enable_cpo_logging: True                    # Enable the log of CPO agents (CPO agent properties and states) in the simulation. If False, no CPO agent is logged regardless of the other CPO logging flags.
+enable_parking_logging: True                # Enable the log of Parking agents (Parking agent properties and states) in the simulation. If False, no Parking agent is logged regardless of the other Parking logging flags.
+enable_day_activity_logging: True           # Enable the log-day-only, all-agent bet_activity log (day_activity_log), also gated by enable_agent_logging
+
+# Number of BET Agents: Decide between absolute number of BET agents or electrified share of truck traffic (set the other to None). Share is preferred if share and n_bet are given.
+bet_share_electrified: 0.15 #0.30
+n_bet: ~ #~ #13384                             # Overwrites bet_share_electrified, if set to integer
+n_total_trucks: 133835                      # Total number of trucks in the simulation area from the traffic flow data (used to calculate the number of BET agents if bet_share_electrified is set)
+# Seed for the random downsampling of bet_list to n_bet agents:
+bet_list_sample_seed: 42                    # Set to a fixed integer (default 42) to keep the same sampled agents/trips across scenarios that should be comparable (e.g. diesel baseline vs. electrified runs). Set to ~ (null) to draw a fresh, unseeded random sample every call (so every day of a multi-day run gets a fully random subset too, regardless of seed_day_offset below).
+seed_day_offset: 0                          # Amount added to bet_list_sample_seed per day (multiplied by the day's 0-based offset from day 1) in a multi-day run, so each day draws a different (but still reproducible) tour subset instead of repeating day 1's. Set to 0 to reuse the exact same subset every day. Has no effect if bet_list_sample_seed is ~ (null).
+
+# Number of CPO Agents
+n_cpo: 420
+enable_parking_lots_cpo: True               # Enable parking lots at CPOs. Those are parking spots independently of the charging stations at the CPO, and can be used for resting only
+lpc_chargers_at_parking_spots: True         # Whether LPC chargers are installed at existing parking lots at the cpo's site (if True, the number of parking spots without charging are reduced accordingly)
+
+# Parking agents
+enable_parkings: True                       # Enable parking lot agents to exist independently from CPOs
+parking_booking_logic: 'no_reservation'     # Booking intelligence for standalone parking lots: 'no_reservation', 'reservation_time'
+
+# Expansion factor enabling increase of parking lots per station (for CPO and Parking agents) in relation to the given number of parking lots of input data
+parking_expansion_factor: 1.0
+
+
+## BET properties:
+# BET policies:
+bet_vehicle_model: 'basic'                  # 'basic', 'longitudinal', 'longitudinal_acc'
+bet_booking_logic: 'no_reservation'         # 'no_reservation', 'reservation_simple', 'reservation_cost_aware'
+bet_planning_logic: 'heuristic'    # 'farthest_reachable', 'heuristic'
+bet_behavior_model: 'planner_default'       # 'planner_default', 'planned_charger', 'choose_on_arrival'. How the truck asks for a charge point or parking spot on arrival: 'planned_charger' takes the charger type the plan chose, 'choose_on_arrival' re-compares the charger types on arrival. 'planner_default' = 'choose_on_arrival' for farthest_reachable, 'planned_charger' for the other planners
+reservation_policy: 'reservation_aligned'   # 'reservation_aligned', 'misuse_reserved_time'
+charging_contract: 'contract_constant'      # 'contract_constant', 'contract_variable'
+bet_parking_lot_reservation: False          # Boolean, if the BET tries to reserve parking lots for rest breaks
+
+# Vehicle profiles used in the simulation and the share of tours assigned to each (shares must sum to 1.0). Assignment happens per agent_id at simulation initialization.
+vehicle_profile_shares:
+  man_etgx: 1.0                             # electric
+  man_tgx: 0.0                              # ice
+vehicle_profile_assignment_seed: 42         # Seed for the per-agent vehicle profile assignment above, to make enable reproducible results across scenarios that should be comparable (e.g. diesel baseline vs. electrified runs). Set to ~ (null) to draw a fresh, unseeded random assignment every call.
+transform_cp_to_parking: False              # If the fleet in this run is entirely ICE (every vehicle profile with nonzero share in vehicle_profile_shares has powertrain_type: 'ice'): decide if charge points should be transformed to parking spots, so that those are available as additional stop locations to make it comparable to BET agents.
+# Choose the battery model to be used:
+battery_model: 'battery_model_nominal_voltage'       #'battery_model_nominal_voltage', 'battery_model_ocv', 'battery_model_c_rate'
+# Choose c-rate derating function
+c_rate_derating: 'c_rate_is'                # 'c_rate_is', 'c_rate_2035'
+# Cost parametrization (Source: https://www.cnr.fr/en/country/germany)
+labor_cost_driver_per_hour: 27.0            # [€/h] Labor cost for the driver per hour
+
+
+charge_price_accept:                        # Initial maximum charge price accepted [€/kWh], Should be high enough to enable reservations and not force the BET to not use the charger/station
+- 0.4   # CCS
+- 0.5   # MCS
+- 0.4   # LPC/Overnight
+waiting_duration_max:                       # Maximum accepted waiting duration, excluding own charging time [h]
+- 0.5  # CCS
+- 0.5  # MCS
+- 1.0  # LPC/Overnight
+waiting_duration_max_parking: 0.5           # [h] Maximum accepted waiting time for a parking spot. BET reevaluates the queue and next stops and might continue driving
+# Time of Charger plugging in and start charging [s]:
+charger_plugging_in_time: 180
+# Time of Charger plugging out and start driving [s]:
+charger_plugging_out_time: 120
+
+# Pausing times [h] (set as float!):
+driving_time_max_day: 9.0
+driving_time_max_without_break: 4.5
+hos_margin_pre_route_overnight: 0.16666667      # pre-route timing model triggers an overnight break this long before driving_time_max_day, so entering BETs have margin left before hitting the in-sim stuck thresholds
+hos_margin_pre_route: 0.25                      # the pre-route timing model triggers a break/overnight this long before driving_time_max_without_break, so entering BETs have margin left before hitting the in-sim stuck thresholds
+pausing_time_full: 0.75                         # Full break duration (45 min) concerning the EU driving regulations
+pausing_time_split_first: 0.25                  # First part of break split: 15 min concerning the EU driving regulations
+pausing_time_split_second: 0.5                  # Second part of break split: 30 min concerning the EU driving regulations
+overnight_time_break_min: 11.0                  # Europe: normal 11h break but can be reduced to 9h 3 times a week
+
+# Time thresholds for farthest_reachable planner or pre-route timing model (not virtual_corridor):
+time_threshold_hos_risk: 0.33333                # Remaining time until pausing goal, under which the BET is considered to be at risk of violating HOS regulations if it doesn't take a break [h]. Only used by farthest_reachable
+time_threshold_overnight_break: 1.0             # Remaining time until pausing goal, under which the BET is considered to be at risk of taking an overnight break [h]. Only used by farthest_reachable and, without virtual_corridor_before_entry, for the state at entry
+
+# Initial SOH:
+soh_initial: 1.0
+
+# SOC limits:
+soc_min: 0.025                                  # Minimal SOC to consider a CPO for planning (if the SOC is lower than that value, the BET will not consider to charge at a CPO, even if it could reach it with the current SOC)
+soc_min_pre_route: 0.20                         # Lower bound for the pre-route entry-SOC modulo-cycle calc (kept above soc_min so entering BETs have margin left before hitting the in-sim planning floor)
+soc_stuck: 0.00                                 # SOC threshold for triggering the BET to be stuck (if the SOC is lower than that value, the BET is considered to be stuck and cannot continue driving)
+soc_recharging_threshold: 0.25                  # SOC threshold for recharging. The BET prioritizes to recharge when at this SOC or lower, every SOC lower is more expensive again and every SOC higher is also more expensive. 
+soc_threshold_after_charging: 0.50              # SOC threshold for punishing too short charging durations (if the SOC after charging is lower than that value, the BET receives a penalty for not charging enough)
+soc_destination: 0.5                            # Minimum SOC when reaching the depot. If the BET cannot reach the depot with at least this SOC, it will be considered as not successfully finishing its route. Is reduced to soc_min if depot_charging is enabled (BET can recharge at the depot).
+soc_exit: 0.5                                   # Minimum SOC when reaching the exit of the simulation area
+soc_goal_charging: 0.90                         # Maximum SOC for finishing charging at enroute stops
+soc_goal_charging_overnight: 0.98               # Maximum SOC for finishing charging at overnight stops
+soc_initial: 0.5                                # Initial SOC
+soc_planning: 0.95                              # SOC threshold for triggering the charging stop planning step (if the SOC is lower than that value, the planning step is done)
+
+# Consumption parametrization. Use this to override the initialized consumption parametrization from the vehicle itself in the simulation, else "~".
+consumption_parametrization: ~    #[0.0, 0.0]
+# Enable charging at the destination/depot:
+destination_charging_enabled: True
+# Enable extended stops, which allow the BET to extend its break duration over the regulatory break times to reach the soc_goal
+enable_extended_stops: True
+# Vehicle model driving simulation discretization for advanced vehicle model longitudinal_acc:
+vehicle_model_simulation_stepsize: 1.0          # Time discretization for advanced vehicle model with acceleration calculation [s]
+velocity_prediction_time_horizon: 10.0          # Prediction time horizon for upcoming segment velocities in the advanced vehicle model with acceleration calculation [s]
+
+# Reparking regulations after charging: Allow BETs to move away from the CP after charging and rest at the parking slots of this CPO, if their pausing goal is not yet fulfilled after charging and they fulfill certain conditions. Also allowed under an active reservation system, releasing the unused remainder of the reservation.
+allow_reparking_after_charging: False                     # Global switch; ad-hoc charging only (a reserved stop keeps its plug for the whole stay)
+reparking_allowed_charger_types:                          # Per charger type, only read when allow_reparking_after_charging is True: may a truck that charged on this type move to a parking spot for the rest of its stop
+- True                                                    # CCS
+- True                                                    # MCS
+- False                                                   # LPC
+remaining_rest_time_threshold_reparking: 0.083333333333333  # Minimum remaining time until reaching its pausing goal after charging, for which reparking is enabled [h]
+
+# Charger type usage (check CPO settings for allowed charger types at the CPO - can be set seperately):
+allow_low_power_chargers: True                    # En-route charging allowes to use lpc/overnight chargers when there are large queues at the HP-chargers
+allow_hpc_overnight_chargers_bet: True            # Allow the BET to use HPC chargers for overnight charging (if LowPowerCharger not available)
+
+# Stop planning settings:
+bet_charging_planning_during_disposition: True    # Boolean, if the BET plans its charging stop during disposition aka while waiting for the start of its tour or not
+allow_charging_stop_replanning: True              # Allow repetitive replanning of its charging stop, to account for uncertainties in driving
+charging_stop_replanning_frequency: 0.166666667   # [h] Replanning frequency; every n minutes, the charging stop reachability is checked and replanning done, if it is not reachable anymore
+enable_replanning_during_queueing: False           # Allow a queueing BET to re-decide once its accepted wait (waiting_duration_max/_parking) is used up: it re-solves its charging plan and either queues on here or drives to a better station. If False, it queues until served.
+planning_time_horizon: 500.0                        # [h] Time horizon for planning the charging stops, should be larger than 4.5h (driving time max without break)
+# Virtual charging corridor beyond the simulation-area boundary (src/utils/virtual_corridor.py). Cross-border tours are
+# cut at the border; without the corridor the exit node is the planner's terminal, so the rests and charges a truck needs
+# shortly after leaving never exist and border stations see only short soc_exit top-ups (measured: 0.32 plug occupancy
+# within 25 km of the border vs 0.75 inland). With it, uncapacitated queue-free virtual stations are assumed abroad at a
+# fixed spacing (first one a full spacing beyond the border; Speth et al. 2022/2025 use half) and the tour is planned up to the
+# foreign destination or to a driving-time cut, whichever comes first; the truck still leaves the simulation at the border.
+virtual_corridor_after_exit: True                   # Plan past the exit node over virtual stations (replaces the soc_exit floor for those tours)
+virtual_corridor_before_entry: True                 # Plan the last pre-entry driving day over the same corridor (planner solve at agent creation, ~0.1 s per entering truck) and take the state at the border, instead of the modulo-cycle model (calc_pre_route_stats), which stays the fallback
+virtual_corridor_spacing_km: 60.0                   # [km] Spacing of the virtual stations (AFIR core-network target: a heavy-duty pool every 60 km by 2030)
+virtual_corridor_max_driving_time_h: ~              # [h] Cut the corridor after this much driving beyond the border; ~ = driving_time_max_without_break (one break cycle, ~one battery cycle)
+virtual_corridor_charging_price: [0.4, 0.4, 0.4]    # [EUR/kWh] One value or [CCS, MCS, LPC]; ~ = mean of the run's CPO prices per charger type
+virtual_corridor_waiting_time: mean                 # Expected wait at a virtual station, per charger type: minutes (one value or [CCS, MCS, LPC]); 'mean' = the real network's mean currently published wait; 'p<0-100>' (e.g. p75) = that percentile of the published waits; ~ = p75. A queue-free corridor biases every planner towards stopping abroad rather than at a border station; note that with few stations queueing at a time, percentiles below ~p90 are 0 (measured 2026-10-10: p75 shifted 16 % of border-band charging abroad vs. mean)
+planning_time_before_start_threshold: 1.0         # [h] Time threshold before the start time, at which the BET starts with planning the charging stop
+# Strategy for planning the charging stops (next_tour_stop: only plan for next tour stop; full_tour_planning: plan every stop for full route):
+charge_stop_planning_tour: 'next_tour_stop'       # 'next_tour_stop', 'full_tour_planning'
+
+
+# Planning heuristic weights (must be floats)
+# Battery model simple and no reservation:
+w_soc_deficit: 0.28421391032831267
+w_soc_risk: 0.11824319596128689
+w_soc_early: 0.022492992839249108
+w_queue_time: 0.047787342058022965
+w_detour_time: 0.009346441761200282
+w_hos_early: 0.04657503618176876
+w_stop_no_break: 0.07374257490795359
+w_rest_early: 0.09012918927841125
+w_rest_risk: 0.0665902737167067
+w_charging_price: 1.0000587714564372e-09
+w_no_split: 0.06423384280881025
+w_no_destination: 0.1766451991582912
+
+# Reservation specific settings:
+start_time_flexibility: # [h] Flexibility of start time at the beginning of the tour for reservations. Holds negative and positive flexibiltiy: [-1.0, 2.0] means that the BET can start 1h earlier or 2h later than its scheduled start time.
+- 0.0                                   # Negative flexibility (start time can be earlier)
+- 0.0                                   # Positive flexibility (start time can be later)
+max_reservable_candidates: 5            # Maximum number of reservation candidates per charger type a BET wants to choose from at a station (if there are more available, only the best max_reservable_candidates will be considered based on the reservation strategy)
+max_free_blocks_to_check_per_cp: 2      # Maximum number of free blocks per charge point at a station that is checked for reservation (starting from the time of arrival at the CP)
+reservation_start_buffer: 0.0           # Time buffer added to the estimated time of arrival at the CPO, to account for uncertainties [min]
+reservation_duration_buffer: 0.0        # Time buffer added to the estimated reservation duration, to account for uncertainties [min]
+reservation_yield_timer: 10.0           # [min] Max time to wait for the quotes of batch-scheduling CPOs. The BET asks every candidate station of a stop (planned + reservation_max_alternative_stops) in the same tick and waits for all pending answers together, so a batch CPO costs one wait per stop, not one per candidate. The round closes as soon as every pending CPO has answered or this timer has run out; CPOs still silent then count as 'no offer' and whatever did arrive is ranked. Only if none of them answered is planning restarted from scratch with those CPOs excluded from the immediate retry. Answers arriving after the round closed are declined. Must be at least time_collect_reservations when cpo_booking_logic is 'reservation_optimized', or every batch answer arrives after the truck has given up.
+reservation_max_alternative_stops: 2    # How many ADDITIONAL candidate plans to build and quote alongside the planned one, before booking a reservation. Each candidate is a full re-solve with the previous candidates' stations excluded, so it is a genuinely different tour (different stops, chargers and SOC targets), not the same tour with one station swapped. Every offer from every quoted station -- all offered windows of all quoted stations, pooled -- is then priced as the stop as actually offered (energy, reservation price, dwell, start delay and round-trip detour). The cheapest is booked and the other quotes are declined; if nothing usable was offered, the truck arrives unreserved at the planned station. Quoting is non-binding (the CPO only computes free windows), but costs one plan solve per candidate. The budget counts plans TRIED, not quotes that came back with an offer: k means exactly k+1 plan solves per charging stop, and 0 considers only the planned plan (if its station is full, the truck arrives there unreserved rather than being re-routed to a station the planned solve never costed).
+
+
+## CPO properties:
+# CPO policies:
+cpo_booking_logic: 'no_reservation'                 # 'no_reservation', 'reservation_basic_time', 'reservation_basic_power', 'reservation_optimized'
+cpo_energy_management: 'csms_simple'                # 'csms_simple'
+cpo_facility_model: 'power_share'                   # 'power_share' -> model that decides what is built at each site (number, type, power and reservability of charge points, number of parking spots); see src/agents/cpo_agent/facility_model
+reservation_misuse_policy: 'remove_immediately'     # 'remove_on_time', 'remove_immediately', 'no_action'
+reservation_assignment_policy: 'stick_to_schedule'  # 'stick_to_schedule', 'longest_waiting'
+# Reservation type for CPO's charge points, that can be reserved by BETs:
+cpo_reservation_type: 'adhoc_and_reservation'       # 'adhoc_only', 'reservation_only', 'adhoc_and_reservation' -> per charge point possibility of one of these types
+parking_lot_booking_logic: 'no_reservation'         # 'no_reservation', 'reservation_time'. Parking spots (at CPOs, and standalone lots via parking_booking_logic) are reserved with the same protocol as charge points: the BET names a duration and the lot answers with windows of that length. An ad-hoc truck only gets a spot that is reservation-free for its whole planned stay.
+
+# Maximum power of charger types:
+ccs_power_max: 400.0
+mcs_power_max: 1000.0
+lpc_power_max: 100.0
+
+# Power factor of charger types to account for transformer in the charging process:
+power_factor_mcs: 0.99
+power_factor_ccs: 0.99
+power_factor_lpc: 0.99
+power_factor_site: 0.99
+
+# Charger type distribution at the site (if sum is larger than 1, the number of chargers is increased accordingly, if sum is smaller than 1, the remaining power is not used for charging):
+share_mcs_cp: 0.80                       # Share of MCS chargers at the site (multiplied by the site power and divided by the mcs_power_max, gives the number of MCS charge points at the site)
+share_ccs_cp: 0.05                       # Share of CCS chargers at the site (multiplied by the site power and divided by the ccs_power_max, gives the number of CCS charge points at the site)
+share_lpc_cp: 0.15                       # Share of LPC chargers at the site (multiplied by the site power and divided by the lpc_power_max, gives the number of LPC charge points at the site)
+share_charger_oversupply_ccs: 1.0       # Charger oversupply concerning max power of site (if 5MW site power, and charger_oversupply=1.5 with 350kW power per cp, then 5000/350*1.5=14.29*1.5=21,43 CPs = 22 CPs)
+share_charger_oversupply_mcs: 1.0       # Same logic as share_charger_oversupply_ccs
+share_charger_oversupply_lpc: 1.0       # Same logic as share_charger_oversupply_ccs
+CIS_expansion_factor: 1.0               # Expand the available site charging power with this factor to account for potential future grid connection upgrades
+enable_fill_power_with_chargers: True   # If True, newly-planned (non-'operating') sites size chargers by fitting whole chargers within each type's power-share budget, then cascade any power left over (not enough for another whole charger of that type) down to the next smaller-rated charger type, so the site's grid connection power is used as fully as possible instead of leaving fractional shares idle. If False, uses ceil-per-type behavior
+
+# Energy management / power sharing across different types of chargers. Available site power is split with these weights to the concerning charge point types Only relevant, if installed power is larger than the site power:
+power_share_ccs: 1.0
+power_share_mcs: 2.0
+power_share_lpc: 0.5
+
+# Waiting time approximation:
+waiting_time_approximation: True                          # Enable the CPO to approximate the waiting time at its chargers and give the info to arriving BETs using max_blocking_time_approximation or real planned stop durations of resting/queued BETs (if cpo_informed_stops is True)
+max_cp_blocking_time_approximation: [0.5, 0.5, 11]        # [ccs, mcs, lpc] in [h]
+cpo_informed_stops: True                                  # Parking-lot and Charging station waiting time estimate: if True, CPO reads each resting/queued BET's actual planned stop duration; if False, assumes pausing_time_full for every one of them
+
+# Charger type usage (can be set seperately of the BET allow_hpc and allow_lpc setting):
+allow_hpc_overnight_chargers_cpo: True                    # CPO, if hpc chargers can be used for overnight charging, if lpc chargers are not available
+allow_lpc_onroute_charger_cpo: True                       # CPO, if lpc chargers can be used as on-route chargers
+
+# CPO parking properties:
+n_queue_spots: 100000
+n_parking_spots: 50                                       # Number of parking spots at CPOs (if no corresponding parking station is found or parking stations are not enabled)
+n_parking_spots_operating_cpo: 2                          # Number of parking spots at operating CPOs (if no corresponding parking station is found or parking stations are not enabled)
+override_n_parking_spots: False                           # If True, always use n_parking_spots/n_parking_spots_operating_cpo for every station's parking-spot count and ignore the number from the cpo_list or parking_list input files
+
+# Reservation and queueing properties:
+share_hpc_with_reservability: 1.0                         # Share of high power charge points at the site, which can be reserved (the rest is for ad-hoc charging)
+share_lpc_with_reservability: 1.0                         # Share of lpc charge points at the site, which can be reserved (the rest is for ad-hoc charging)
+
+cpo_allowed_max_time_before_reservation: 6000.0           # [min] Maximum time before reservation start, when the CPO allows to make a reservation
+cpo_allowed_min_time_before_reservation: 0.0              # [min] Minimum time before reservation start, when the CPO allows to make a reservation (e.g. -60 means, that a reservation can be made until 60min after reservation start time)
+time_split_reservation_schedule: 1.0                      # [min] Time split for the reservation schedule (e.g. 5 means, that the smallest reservable time slot is 5min and the reservability is discretized in 5min steps)
+reservation_duration_min:                                 # [min] CPO side: the reservation-free time a reservable CP must have before it is assigned to an ad-hoc BET whose planned stop duration is unknown (a BET with a planned duration needs its whole stop free). Read straight from this config by every CPO (not a cpo_list column), so changing it needs no preprocessing re-run.
+- 15.0                                                    # CCS
+- 10.0                                                    # MCS
+- 30.0                                                    # LPC
+cpo_time_delay_reserved_bet_removal: 0.0                  # [min] Time delay after which a reserved and charging BET is removed from the charge point, if it overstays its reservation time
+
+# CPO pricing properties:
+charging_price_info_flag: True                            # If the CPO gives the info about the current charging prices to the BET
+# Charging Prices of CPO [€/kWh]
+charging_price_ccs: 0.399 #[0.3, 0.5] #0.399
+charging_price_mcs: 0.399 #[0.399, 0.6] #0.6 #0.399
+charging_price_lpc: 0.3 #[0.3, 0.4] #0.399
+# Reservation Prices of CPO logic
+reservation_price_logic:    # 'per_use' [€], 'per_time' [€/min], 'per_energy' [€/kWh], 'per_power' [€/kW]
+- 'per_use'   # CCS
+- 'per_use'   # MCS
+- 'per_use'   # LPC
+# Reservation Prices of CPO ([€], [€/min], [€/kWh], [€/kW], depending on the reservation_price_logic)
+reservation_price_ccs: 1.0
+reservation_price_mcs: 1.0
+reservation_price_lpc: 1.0
