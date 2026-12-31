@@ -140,28 +140,16 @@ The folder [`graphhopper/`](graphhopper/) holds the server setup used for TRUCCS
 | File | Content |
 |---|---|
 | [`graphhopper/config.yaml`](graphhopper/config.yaml) | Server configuration: OSM extract, elevation data, encoded values, the profiles and the port (`8989`). |
-| [`graphhopper/truck_40t.json`](graphhopper/truck_40t.json) | Custom model of the profile `cp_truck_40t`, a 40 t tractor-trailer combination. It limits the speed to 80 km/h and reduces it by road class, urban density, curvature, surface and slope. It excludes roads that are closed for heavy goods vehicles or too restrictive in weight (12 t), height (3.7 m), width (2.44 m) or length (16.5 m), and it prefers motorways and trunk roads. |
+| [`graphhopper/profiles/truck_40t.json`](graphhopper/profiles/truck_40t.json) | Custom model of the profile `cp_truck_40t`, a 40 t tractor-trailer combination. It limits the speed to 80 km/h and reduces it by road class, urban density, curvature, surface and slope. It excludes roads that are closed for heavy goods vehicles or too restrictive in weight (12 t), height (3.7 m), width (2.44 m) or length (16.5 m), and it prefers motorways and trunk roads. |
 
-To start a server (Java 17 or newer is required):
-
-1. Create a working directory and copy `config.yaml` into it. Copy `truck_40t.json` into a subfolder `profiles/` (`custom_models.directory` in the config).
-2. Download an OpenStreetMap extract in `.osm.pbf` format, e.g. from [Geofabrik](https://download.geofabrik.de/), into a subfolder `data/` and set `datareader.file` in `config.yaml` to it. The extract must cover the simulation area and every region in which trips start or end. Cross-border trips are routed from their origin to their destination, so the illustrative example uses the extract of Europe. The checked-in config points to a Bavaria extract, which is enough for a first test.
-3. Download the GraphHopper web server and start it from the working directory:
-
-   ```bash
-   wget https://repo1.maven.org/maven2/com/graphhopper/graphhopper-web/11.0/graphhopper-web-11.0.jar
-   java -Xmx16g -jar graphhopper-web-11.0.jar server config.yaml
-   ```
-
-   The first start imports the extract, downloads the elevation tiles and prepares the profiles. The result is stored in `graph-cache/`, so later starts are fast. Delete `graph-cache/` after every change of the extract, the encoded values or a profile. The import of a large extract takes hours and needs far more memory than a single federal state, so adapt `-Xmx` to the extract.
-4. Check the server with `curl http://localhost:8989/health`, which answers `OK`. `http://localhost:8989/info` lists the available profiles and `http://localhost:8989/maps/` shows a map to test routes.
+To start a server, follow the [GraphHopper installation instructions](https://github.com/graphhopper/graphhopper#installation) and use the files of `graphhopper/` in place of the example config. Set `datareader.file` in `config.yaml` to an OpenStreetMap extract that covers the simulation area and every region in which trips start or end (the illustrative example uses the extract of Europe). Further details are given in the [GraphHopper documentation](https://github.com/graphhopper/graphhopper/blob/master/docs/index.md).
 
 TRUCCS relies on these parts of the configuration, so keep them if you write your own:
 
 - a profile with the name set in `routing_profile` (`cp_truck_40t`),
 - `road_environment` in `graph.encoded_values`, which is requested as a path detail of every route,
 - an elevation provider (`graph.elevation.provider`) if `enable_elevation_data` is `true`,
-- the `/route` and `/spt` endpoints, which are both part of the standard web server.
+- the `/route` and `/spt` endpoints.
 
 Routing results depend on the OpenStreetMap extract and the GraphHopper version, so a repeated preprocessing can differ slightly from the published agent lists.
 

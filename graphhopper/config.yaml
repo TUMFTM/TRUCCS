@@ -1,9 +1,9 @@
 graphhopper:
-  datareader.file: data/bayern-latest.osm.pbf
+  datareader.file: data/europe-latest.osm.pbf
   graph.location: graph-cache
   custom_models.directory: profiles
-  graph.encoded_values: hgv, surface, orientation, road_access, car_access, car_average_speed, max_speed, max_weight, max_height, max_width, max_length, road_class, road_class_link, roundabout, average_slope, urban_density, country, road_environment, curvature
-  import.osm.ignored_highways: footway,construction,cycleway,path,steps,living_street,pedestrian
+  graph.encoded_values: hgv, surface, orientation, road_access, car_access, car_average_speed, max_speed, max_weight, max_height, max_width, max_length, road_class, road_class_link, roundabout, average_slope,>
+  import.osm.ignored_highways: footway,cycleway,path,steps,living_street,pedestrian
 
   max_speed_calculator.enabled: true
 
@@ -30,7 +30,7 @@ graphhopper:
     - name: cp_truck_40t
       weighting: custom
       turn_costs:
-        u_turn_costs: 100
+        u_turn_costs: 200
         vehicle_types: [hgv, motorcar, motor_vehicle]
       custom_model_files:
         - truck_40t.json
