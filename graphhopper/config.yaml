@@ -1,0 +1,46 @@
+graphhopper:
+  datareader.file: data/bayern-latest.osm.pbf
+  graph.location: graph-cache
+  custom_models.directory: profiles
+  graph.encoded_values: hgv, surface, orientation, road_access, car_access, car_average_speed, max_speed, max_weight, max_height, max_width, max_length, road_class, road_class_link, roundabout, average_slope, urban_density, country, road_environment, curvature
+  import.osm.ignored_highways: footway,construction,cycleway,path,steps,living_street,pedestrian
+
+  max_speed_calculator.enabled: true
+
+  graph.elevation.provider: cgiar
+  graph.elevation.cache_dir: ./ele_cache/
+  graph.elevation.interpolate: bilinear
+  graph.elevation.edge_smoothing: moving_average
+  graph.elevation.edge_smoothing.moving_average.window_size: 150
+  graph.elevation.long_edge_sampling_distance: 60
+  graph.elevation.way_point_max_distance: 10
+
+  graph.urban_density.threads: 8
+  graph.urban_density.residential_radius: 400
+  graph.urban_density.residential_sensitivity: 6000
+  graph.urban_density.city_radius: 1500
+  graph.urban_density.city_sensitivity: 1000
+
+  profiles:
+    - name: car
+      turn_costs:
+        vehicle_types: [motorcar, motor_vehicle]
+      custom_model_files: [car.json]
+
+    - name: cp_truck_40t
+      weighting: custom
+      turn_costs:
+        u_turn_costs: 100
+        vehicle_types: [hgv, motorcar, motor_vehicle]
+      custom_model_files:
+        - truck_40t.json
+
+  profiles_ch:
+    - profile: car
+    - profile: cp_truck_40t
+
+server:
+  application_connectors:
+    - type: http
+      port: 8989
+      bind_host: 0.0.0.0
