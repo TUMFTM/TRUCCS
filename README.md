@@ -18,16 +18,20 @@ Technical University of Munich<br>
 May 13th, 2026
 
 <h4>Contributors</h4>
-tbd
+Fabian Bussieweke, M.Sc. - Research associate 
 
-<h4>Related Publications</h4>
-tbd
+<!-- <h4>Related Publications</h4>
+tbd -->
 
 
 <h4>Licencing</h4>
 
 TRUCCS is licensed under the Apache 2.0 open source license.<br>
 The full license text can be found in the LICENSE file in the root directory of the repository.
+
+<h4>Getting started: illustrative example</h4>
+
+The fastest way to try TRUCCS is the illustrative example of the SoftwareX paper (15 % electrified long-haul truck trips in Germany). Its [README](data/illustrative_example/README.md) in [`data/illustrative_example/`](data/illustrative_example/) explains step by step how to install TRUCCS, download the input data from Zenodo, run a single simulation or the batch of paper scenarios.
 
 ---
 
