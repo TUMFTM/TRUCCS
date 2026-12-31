@@ -96,7 +96,7 @@ data/illustrative_example/
     └── border_germany_states.geojson
 ```
 
-The paths in [`config/model_parameters.yaml`](../../config/model_parameters.yaml) and [`config/battery/NMC_4680.yaml`](../../config/battery/NMC_4680.yaml) already point to these files, so you do not need to change any path. The vehicle profiles ([`config/vehicle/`](../../config/vehicle/)) and the battery profile ([`config/battery/`](../../config/battery/)) are part of the repository.
+The paths in [`config/model_parameters.yaml`](../../config/model_parameters.yaml) and [`config/battery/NMC_4680.yaml`](../../config/battery/NMC_4680.yaml) already point to these files, so you do not need to change any path.
 
 ## 3. Run a quick test
 
