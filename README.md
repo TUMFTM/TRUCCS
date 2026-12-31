@@ -81,6 +81,7 @@ truccs/
 │   ├── battery/                   # Battery cell specifications per vehicle type
 │   ├── vehicle/                   # Vehicle profiles - electric (MAN eTGX) and its ICE diesel-baseline counterpart (MAN TGX), each tagged with its own `powertrain_type`
 │   └── scenarios/                 # Batch parameter-sweep definitions (CSV or YAML), e.g. batch_parameters_software_x.yaml
+├── graphhopper/                   # GraphHopper server configuration and the custom truck profile (preprocessing only)
 ├── data/
 │   └── illustrative_example/      # Input data of the SoftwareX example (README and battery_properties/ in the repository, the rest from Zenodo)
 │       ├── initialization/            # Pre-built BET, CPO, and PARKING agent rosters (parquet)
@@ -132,7 +133,39 @@ Libraries (pinned in `pyproject.toml`): `mesa==3.1.1`, `numpy==2.1.3`, `pandas==
 
 <h4>GraphHopper Setup</h4>
 
-The BET preprocessing routes trucks via GraphHopper using a custom profile (`cp_truck_40t` predefined). You need a GraphHopper server running with an OSM extract for the simulation area and the custom profile registered. See [GraphHopper](https://github.com/graphhopper/graphhopper) for further information. Set the endpoint in the config:
+[GraphHopper](https://github.com/graphhopper/graphhopper) is an open-source routing engine for OpenStreetMap data. TRUCCS uses it only in the preprocessing, to route the truck trips and to find the charging sites and parking facilities within reach of each route. The simulation itself reads the preprocessed agent lists and needs no routing server. The illustrative example was preprocessed with GraphHopper 11.0.
+
+The folder [`graphhopper/`](graphhopper/) holds the server setup used for TRUCCS:
+
+| File | Content |
+|---|---|
+| [`graphhopper/config.yaml`](graphhopper/config.yaml) | Server configuration: OSM extract, elevation data, encoded values, the profiles and the port (`8989`). |
+| [`graphhopper/truck_40t.json`](graphhopper/truck_40t.json) | Custom model of the profile `cp_truck_40t`, a 40 t tractor-trailer combination. It limits the speed to 80 km/h and reduces it by road class, urban density, curvature, surface and slope. It excludes roads that are closed for heavy goods vehicles or too restrictive in weight (12 t), height (3.7 m), width (2.44 m) or length (16.5 m), and it prefers motorways and trunk roads. |
+
+To start a server (Java 17 or newer is required):
+
+1. Create a working directory and copy `config.yaml` into it. Copy `truck_40t.json` into a subfolder `profiles/` (`custom_models.directory` in the config).
+2. Download an OpenStreetMap extract in `.osm.pbf` format, e.g. from [Geofabrik](https://download.geofabrik.de/), into a subfolder `data/` and set `datareader.file` in `config.yaml` to it. The extract must cover the simulation area and every region in which trips start or end. Cross-border trips are routed from their origin to their destination, so the illustrative example uses the extract of Europe. The checked-in config points to a Bavaria extract, which is enough for a first test.
+3. Download the GraphHopper web server and start it from the working directory:
+
+   ```bash
+   wget https://repo1.maven.org/maven2/com/graphhopper/graphhopper-web/11.0/graphhopper-web-11.0.jar
+   java -Xmx16g -jar graphhopper-web-11.0.jar server config.yaml
+   ```
+
+   The first start imports the extract, downloads the elevation tiles and prepares the profiles. The result is stored in `graph-cache/`, so later starts are fast. Delete `graph-cache/` after every change of the extract, the encoded values or a profile. The import of a large extract takes hours and needs far more memory than a single federal state, so adapt `-Xmx` to the extract.
+4. Check the server with `curl http://localhost:8989/health`, which answers `OK`. `http://localhost:8989/info` lists the available profiles and `http://localhost:8989/maps/` shows a map to test routes.
+
+TRUCCS relies on these parts of the configuration, so keep them if you write your own:
+
+- a profile with the name set in `routing_profile` (`cp_truck_40t`),
+- `road_environment` in `graph.encoded_values`, which is requested as a path detail of every route,
+- an elevation provider (`graph.elevation.provider`) if `enable_elevation_data` is `true`,
+- the `/route` and `/spt` endpoints, which are both part of the standard web server.
+
+Routing results depend on the OpenStreetMap extract and the GraphHopper version, so a repeated preprocessing can differ slightly from the published agent lists.
+
+Set the endpoint in the TRUCCS config:
 
 ```yaml
 graphhopper_url: 'http://localhost:8989'
