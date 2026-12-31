@@ -5,7 +5,7 @@
   <img src="docs/TRUCCS_Logo_New.png" width="50%" />
 </div>
 
-<h3>An agent-based framework for simulating electric truck operation and charging infrastructure coordination</h3>
+<h3>An agent-based simulator for electric truck operation and charging infrastructure coordination</h3>
 An Agent-Based Model (ABM) simulating the interaction between Battery Electric Trucks (BETs), Charging Point Operators (CPOs), and standalone truck-parking facilities. The simulation models realistic truck driving, charging behavior, reservation negotiation, rest/parking logistics, and power grid constraints to analyze how electrified HDV fleets interact with emerging charging infrastructure.
 
 <h4>Created by</h4>
