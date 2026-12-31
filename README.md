@@ -836,7 +836,6 @@ All parameters live in [`config/model_parameters.yaml`](config/model_parameters.
 | `soc_min` | `0.025` | SOC floor every planner holds at a station (`feasibility_check`). |
 | `soc_stuck` | `0.0` | SOC at or below which a BET is marked `stuck`. |
 | `soc_recharging_threshold` | `0.25` | SOC below which recharging is considered necessary. `farthest_reachable` also uses it as the floor a *charger* must still be reachable above for a skip to be granted. |
-| `soc_threshold_after_charging` | `0.5` | Parsed into `BETConfig`, but currently not used by any planner. |
 | `soc_destination` / `soc_exit` | `0.5` / `0.5` | Min SOC required at depot arrival / simulation-area exit. |
 | `soc_goal_charging` / `soc_goal_charging_overnight` | `0.9` / `0.98` | Target SOC for on-route vs. overnight charging sessions. |
 | `soc_planning` | `0.95` | Planning-trigger reference SOC. |
@@ -894,7 +893,6 @@ These are model settings, not part of the EU driving-time regulations.
 | `reservation_start_buffer` / `reservation_duration_buffer` | `0.0` / `0.0` | Safety-margin minutes added to ETA / reservation duration. |
 | `reservation_yield_timer` | `10.0` | [min] Max time the BET waits for the offers of CPOs that schedule in batches. CPOs that have not answered by then count as "no offer". Must be at least `time_collect_reservations` for such a CPO controller (`'reservation_optimized'`). |
 | `reservation_max_alternative_stops` | `2` | Number of **additional** candidate plans whose stations are asked for offers before booking (see [Reservation Framework](#reservation-framework)). `0` asks only the planned station. |
-| `velocity_prediction_time_horizon` | `10.0` | [s] prediction horizon for upcoming segment velocities. |
 
 <h4 id="experimental-planner-parameters">Heuristic planner weights</h4>
 
@@ -972,7 +970,7 @@ The 12 `w_*` weights (`w_soc_deficit`, `w_soc_risk`, `w_soc_early`, `w_queue_tim
 | Key | Description |
 |---|---|
 | `cpo_list` / `bet_list` / `parking_list` | Preprocessed agent rosters (parquet); the defaults are the `_015` (15 % electrification) set of the illustrative example in [`data/illustrative_example/initialization/`](data/illustrative_example/README.md). `bet_list` is reused for every day in a multi-day run. The three must come from the same preprocessing run - a `bet_list` carries station ids resolved against its own `cpo_list`. |
-| `truck_traffic_simarea_input_file` / `truck_traffic_simarea_output_file` | Raw HDV traffic matrix read by the traffic preprocessing / filtered truck-flow CSV it writes. `traffic_flow_origin_region_col`, `..._destination_region_col`, `..._num_tours_total_col`, `..._num_tours_loaded_col`, `..._num_tours_unloaded_col` and `traffic_flow_identifier_col` name the input file's columns. |
+| `truck_traffic_simarea_input_file` / `truck_traffic_simarea_output_file` | Raw HDV traffic matrix read by the traffic preprocessing / filtered truck-flow CSV it writes. `traffic_flow_origin_region_col`, `..._destination_region_col`, `..._num_tours_total_col`, `..._num_tours_loaded_col` and `..._num_tours_unloaded_col` name the input file's columns. |
 | `truck_profiles_path` / `battery_profiles_path` | Directories of vehicle / battery YAML profiles → [`config/vehicle/`](config/vehicle/) / [`config/battery/`](config/battery/). |
 | `vehicle_profile_shares` | Mapping of vehicle profile name → share of tours assigned to it (e.g. `{man_etgx: 1.0, man_tgx: 0.0}`). Shares must sum to `1.0` (100%) - the simulation raises a `ValueError` at startup otherwise. Only profiles with a nonzero share are loaded at all. Assignment happens per `agent_id` at simulation init, not in preprocessing. |
 | `vehicle_profile_assignment_seed` | Seed (default `42`) for the per-agent vehicle profile assignment above. |

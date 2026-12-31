@@ -76,7 +76,6 @@ class SOCLimits:
     soc_exit: float = 0.5                               # minimum SOC required to reach the exit without charging at the exit
     soc_goal_charging_stop: float = 0.9                 # target SOC to reach at charging stops, used for planning and cost calculation; should be above soc_recharging_threshold to avoid planning stops that are too close to the threshold
     soc_goal_charging_stop_overnight: float = 0.95      # target SOC to reach at overnight charging stops, can be higher than soc_goal_charging_stop as overnight stops allow for more charging time
-    soc_threshold_after_charging: float = 0.5           # SOC threshold for punishing too short charging durations (if the SOC after charging is lower than that value, the BET receives a penalty for not charging enough); should be above soc_recharging_threshold to avoid punishing the BET for not charging when it is already close to the threshold
 
 @dataclass(slots=True)
 class BreakStats:

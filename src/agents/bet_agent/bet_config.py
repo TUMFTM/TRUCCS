@@ -39,7 +39,6 @@ class BETConfig:
     battery_model: Optional[str]                   # battery model class name ('battery_model_nominal_voltage' | ...), or None
     vehicle_model_simulation_stepsize: float       # [s] sub-step of the acceleration vehicle model
     battery_model_substeps: int                    # integration sub-steps per dt for the battery model
-    velocity_prediction_time_horizon: float        # [s] lookahead for upcoming segment velocities (acceleration model)
 
     ## Planning
     soc_planning: float                            # SOC threshold at which the next stop is planned on route
@@ -106,7 +105,6 @@ class BETConfig:
             soc_exit=config['soc_exit'],
             soc_goal_charging_stop=config['soc_goal_charging'],
             soc_goal_charging_stop_overnight=config['soc_goal_charging_overnight'],
-            soc_threshold_after_charging=config['soc_threshold_after_charging'],
         )
 
         # Settings only the selected planner reads (e.g. the cost weights of the heuristic), parsed by the planner class itself
@@ -124,7 +122,6 @@ class BETConfig:
             battery_model=config.get('battery_model'),
             vehicle_model_simulation_stepsize=config.get('vehicle_model_simulation_stepsize', 1.0),
             battery_model_substeps=config.get('battery_model_substeps', 1),
-            velocity_prediction_time_horizon=config.get('velocity_prediction_time_horizon', 10.0),
 
             soc_planning=config['soc_planning'],
             value_of_time_truck_eur_per_s=config.get('labor_cost_driver_per_hour', 0.0) / 3600.0,

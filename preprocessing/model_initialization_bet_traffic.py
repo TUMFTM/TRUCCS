@@ -503,7 +503,6 @@ def get_input_files(params):
         params["traffic_flow_num_tours_total_col"],
         params["traffic_flow_num_tours_loaded_col"],
         params["traffic_flow_num_tours_unloaded_col"]
-        # params["traffic_flow_identifier_col"],
     ]
     optional_cols = [
         "tour_idx",
@@ -527,7 +526,6 @@ def get_input_files(params):
         params["traffic_flow_num_tours_total_col"]: "num_tours_total",
         params["traffic_flow_num_tours_loaded_col"]: "num_tours_loaded",
         params["traffic_flow_num_tours_unloaded_col"]: "num_tours_unloaded"
-        # params["traffic_flow_identifier_col"]: "id",
     }, inplace=True)
     
     # If optional routing columns exist, only keep routes that pass through the original area (the previous time this script was run, a specific area was defined)

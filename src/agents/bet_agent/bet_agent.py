@@ -225,7 +225,6 @@ class BET(Agent):
         self.reservation_inbox = []
         
         self.planning_time_horizon = cfg.planning_time_horizon
-        self.velocity_prediction_time_horizon = cfg.velocity_prediction_time_horizon
 
         # Calculate consumption parametrization:
         if self.vehicle_class.powertrain_type not in ('electric', 'ice'):

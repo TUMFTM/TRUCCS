@@ -618,7 +618,6 @@ class BETPlanningControllerHeuristic(BETPlanningBase):
 
         # # Penalty for SOC after charging being below minimum threshold for recharging
         # # soc_deficit = max(0.0, self.agent.soc_limits.soc_recharging_threshold - soc_after)
-        # soc_deficit = max(0.0, 1.0 - soc_after / self.agent.soc_limits.soc_threshold_after_charging)
         # c_soc = self.agent.planner_config.w_soc_deficit * soc_deficit ** 2
         
         # # Panelize stops with lower SOC at station than recharging threshold

@@ -71,7 +71,6 @@ traffic_flow_destination_region_col: 'destination_region'
 traffic_flow_num_tours_total_col: 'num_tours_total'
 traffic_flow_num_tours_loaded_col: 'num_tours_loaded'
 traffic_flow_num_tours_unloaded_col: 'num_tours_unloaded'
-traffic_flow_identifier_col: 'id'
 
 # BET initialization preprocessing route:
 multiple_route_alternatives: 3                # Number of alternative routes to request from GraphHopper for the BET initialization routing (set to 0 to disable alternative route calculation, which can speed up the preprocessing significantly if not needed). Remember to downsize the batch size to account for increased amount of memory needed for multiple route alternatives.
@@ -215,7 +214,6 @@ soc_min: 0.025                                  # Minimal SOC to consider a CPO 
 soc_min_pre_route: 0.20                         # Lower bound for the pre-route entry-SOC modulo-cycle calc (kept above soc_min so entering BETs have margin left before hitting the in-sim planning floor)
 soc_stuck: 0.00                                 # SOC threshold for triggering the BET to be stuck (if the SOC is lower than that value, the BET is considered to be stuck and cannot continue driving)
 soc_recharging_threshold: 0.25                  # SOC threshold for recharging. The BET prioritizes to recharge when at this SOC or lower, every SOC lower is more expensive again and every SOC higher is also more expensive. 
-soc_threshold_after_charging: 0.50              # SOC threshold for punishing too short charging durations (if the SOC after charging is lower than that value, the BET receives a penalty for not charging enough)
 soc_destination: 0.5                            # Minimum SOC when reaching the depot. If the BET cannot reach the depot with at least this SOC, it will be considered as not successfully finishing its route. Is reduced to soc_min if depot_charging is enabled (BET can recharge at the depot).
 soc_exit: 0.5                                   # Minimum SOC when reaching the exit of the simulation area
 soc_goal_charging: 0.90                         # Maximum SOC for finishing charging at enroute stops
@@ -231,7 +229,6 @@ destination_charging_enabled: True
 enable_extended_stops: True
 # Vehicle model driving simulation discretization for advanced vehicle model longitudinal_acc:
 vehicle_model_simulation_stepsize: 1.0          # Time discretization for advanced vehicle model with acceleration calculation [s]
-velocity_prediction_time_horizon: 10.0          # Prediction time horizon for upcoming segment velocities in the advanced vehicle model with acceleration calculation [s]
 
 # Reparking regulations after charging: Allow BETs to move away from the CP after charging and rest at the parking slots of this CPO, if their pausing goal is not yet fulfilled after charging and they fulfill certain conditions. Also allowed under an active reservation system, releasing the unused remainder of the reservation.
 allow_reparking_after_charging: False                     # Global switch; ad-hoc charging only (a reserved stop keeps its plug for the whole stay)
@@ -315,7 +312,6 @@ lpc_power_max: 100.0
 power_factor_mcs: 0.99
 power_factor_ccs: 0.99
 power_factor_lpc: 0.99
-power_factor_site: 0.99
 
 # Charger type distribution at the site (if sum is larger than 1, the number of chargers is increased accordingly, if sum is smaller than 1, the remaining power is not used for charging):
 share_mcs_cp: 0.80                       # Share of MCS chargers at the site (multiplied by the site power and divided by the mcs_power_max, gives the number of MCS charge points at the site)

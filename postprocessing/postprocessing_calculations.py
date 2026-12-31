@@ -294,8 +294,6 @@ def calculate_cpo_utilization(df_cpo_state, params, params_analysis):
     total_cp_per_cpo = cpo_properties.set_index('AgentID')['total_cp_installed'].to_dict()
 
     power_max_grid_per_cpo = cpo_properties.set_index('AgentID')['site_power_max'].to_dict()
-    power_factor = params_analysis.get('power_factor_site', 1.0)
-    power_max_grid_per_cpo = {k: v * power_factor for k, v in power_max_grid_per_cpo.items()}
 
     first_step = df_cpo_state['Step'].min()
     power_max_installed_per_cpo = (

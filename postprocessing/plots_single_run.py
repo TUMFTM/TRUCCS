@@ -1210,9 +1210,9 @@ def _load_cpo_series(run_folder, agent_ids=None, parking=False):
     return df
 
 
-def _load_cpo_sites(run_folder, power_factor=1.0):
+def _load_cpo_sites(run_folder):
     """Installed charge points per type (n_ccs / n_mcs / n_lpc), the site's grid power limit
-    (site_power in kW, scaled by power_factor_site) and its parking spots (n_parking, NaN if the
+    (site_power in kW) and its parking spots (n_parking, NaN if the
     run did not log them) of every CPO, from the run's cpo_property_log."""
     import json
 
@@ -1222,7 +1222,7 @@ def _load_cpo_sites(run_folder, power_factor=1.0):
     props = pd.read_parquet(path).reset_index().drop_duplicates('AgentID')
     counts = [json.loads(n_cp) if isinstance(n_cp, str) else list(n_cp) for n_cp in props['n_cp']]
     sites = pd.DataFrame(counts, columns=[f'n_{t}' for t in _CPO_CHARGER_TYPES], index=props['AgentID'].to_numpy())
-    sites['site_power'] = props['site_power_max'].to_numpy(dtype=float) * power_factor
+    sites['site_power'] = props['site_power_max'].to_numpy(dtype=float)
     sites['n_parking'] = props['n_parking_spots'].to_numpy(dtype=float) if 'n_parking_spots' in props.columns else np.nan
     return sites
 
@@ -1299,7 +1299,7 @@ def plot_cpo_profiles(params=None, params_analysis=None):
     one panel per CPO, with the KPIs selected in cpo_profiles_kpis:
       utilization_time   charge points in use / installed charge points, in %
       utilization_power  site charging power / site power limit, in % (limit = the smaller of
-                         the grid connection x power_factor_site and the chargers' rated power -
+                         the grid connection and the chargers' rated power -
                          as in the cpo_utilization calculation)
       chargers_mcs / chargers_ccs / chargers_lpc   charge points of that type in use (occupied
                          or booked), absolute
@@ -1435,7 +1435,7 @@ def plot_cpo_profiles(params=None, params_analysis=None):
     if size_mm is not None and not (isinstance(size_mm, (list, tuple)) and len(size_mm) == 2 and size_mm[0]):
         raise ValueError(f"cpo_profiles_figure_size_mm must be [width, height] in mm (height may be ~), got {size_mm}")
 
-    sites = _load_cpo_sites(run_folder, float(pa.get('power_factor_site', 1.0)))
+    sites = _load_cpo_sites(run_folder)
     if agent_ids == 'auto':
         n_auto = int(pa.get('cpo_profiles_n_auto', 1))
         if not 1 <= n_auto <= 3:
