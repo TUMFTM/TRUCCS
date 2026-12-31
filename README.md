@@ -677,11 +677,11 @@ All outputs are written to `output/` as zstd-compressed parquet files:
 
 <h4>CPO (+ Parking) Preprocessing - <a href="preprocessing/model_initialization_cpo.py"><code>preprocessing/model_initialization_cpo.py</code></a></h4>
 
-| File | Format | Config key | Notes |
+| File | Format | Config key | Required columns / content |
 |---|---|---|---|
-| Charging infrastructure | CSV | `data_charging_infrastructure` | Columns incl. `lon`, `lat`, `station_id`, `status`, `netzanschlussleistung_2035_kva`, `ccs_min_400`, `mcs_min_1000`, `ccs_min_150` |
-| Parking lots | DATEX II XML | `data_parking_lots` | Matched to CPO sites by id where possible. Unmatched lots become standalone `parking_list` rows |
-| State borders | GeoJSON | `state_borders` | `ISO3166-2` |
+| Charging infrastructure | CSV | `data_charging_infrastructure` | `lon`, `lat` (WGS84), `station_id` (matched against the parking lot ids), `status` (`operating` or any other value), `netzanschlussleistung_2035_kva` (grid connection power in kVA), `ccs_min_400`, `mcs_min_1000`, `ccs_min_150` (existing CCS / MCS / LPC charge points) |
+| Parking lots | DATEX II XML | `data_parking_lots` | Only read if `enable_parking_lots_cpo: true`. Every `parkingRecord` of type `InterUrbanParkingSite` with the attribute `id` and the elements `parkingLocation/pointByCoordinates/pointCoordinates/latitude`, `.../longitude` and `parkingNumberOfSpaces`. Matched to CPO sites by id (`station_id`) where possible. Unmatched lots become standalone `parking_list` rows |
+| State borders | GeoJSON | `state_borders` | `ISO3166-2` (compared with `simulation_area_name`) and the geometry |
 
 **Outputs**: `cpo_list` (parquet), and - if `enable_parkings: true` - `parking_list` (parquet).
 
@@ -691,9 +691,9 @@ Produces the filtered truck-flow CSV consumed by the BET initialization step. Mu
 
 | File | Format | Config key | Required columns |
 |---|---|---|---|
-| Raw HDV traffic matrix | CSV | `truck_traffic_simarea_input_file` | configurable via `traffic_flow_origin_region_col`/`..._destination_region_col`/`..._num_tours_total_col`/`..._num_tours_loaded_col`/`..._num_tours_unloaded_col` |
-| NUTS3 regions | GeoJSON | `nuts_regions` | `LEVL_CODE` |
-| State borders | GeoJSON | `state_borders` | `ISO3166-2` |
+| Raw HDV traffic matrix | CSV | `truck_traffic_simarea_input_file` | Origin region, destination region (NUTS3 codes), number of tours in total, loaded and unloaded. The column names are set with `traffic_flow_origin_region_col`/`..._destination_region_col`/`..._num_tours_total_col`/`..._num_tours_loaded_col`/`..._num_tours_unloaded_col` (defaults `origin_region`, `destination_region`, `num_tours_total`, `num_tours_loaded`, `num_tours_unloaded`). Optional, kept if present: `tour_idx`, `passes_simarea`, `origin_location_lon`, `origin_location_lat`, `destination_location_lon`, `destination_location_lat`, `distance_before_area_entry`, `distance_after_area_exit`, `route_length_in_area` |
+| NUTS3 regions | GeoJSON | `nuts_regions` | `LEVL_CODE` (rows with level 3 are used), `NUTS_ID` (the region codes of the traffic matrix) and the geometry |
+| State borders | GeoJSON | `state_borders` | `ISO3166-2` and the geometry |
 | Road grid cache | Pickle | `road_grid_cache` (cell size `road_grid_size_m`) | Built on the first run if missing, used to sample routable origin/destination coordinates in each NUTS3 region |
 
 **Output** (`truck_traffic_simarea_output_file`): CSV with one row per OD pair that crosses the simulation area, enriched with `passes_simarea`, origin/destination coordinates, `distance_before_area_entry`, `distance_after_area_exit`, `route_length_in_area`.
@@ -702,17 +702,17 @@ Produces the filtered truck-flow CSV consumed by the BET initialization step. Mu
 
 Requires the CPO parquet produced by CPO preprocessing (`cpo_list`) and the traffic CSV produced by BET traffic preprocessing. Both must run first.
 
-| File | Format | Config key | Notes |
+| File | Format | Config key | Required columns / content |
 |---|---|---|---|
-| CPO roster | Parquet | `cpo_list` | |
-| Parking-lot roster | Parquet | `parking_list` | Only if `enable_parkings: true` |
-| Truck traffic / tour data | CSV | `data_bet_population_initialization` | Output of the traffic preprocessing step |
-| Departure time distribution | CSV | `data_bet_start_time_distribution` | |
-| Payload distribution | CSV | `data_bet_payload_distribution` | |
-| Average velocity distribution | CSV | `data_bet_velocity_avg_distribution` | |
-| Acceleration distribution | CSV | `data_bet_acceleration_distribution` | |
-| Charging infrastructure | CSV | `data_charging_infrastructure` | |
-| State borders / NUTS3 regions | GeoJSON | `state_borders` / `nuts_regions` | |
+| CPO roster | Parquet | `cpo_list` | `agent_id`, `location` (`[lon, lat]`) |
+| Parking-lot roster | Parquet | `parking_list` | Only if `enable_parkings: true`. `agent_id`, `location` (`[lon, lat]`) |
+| Truck traffic / tour data | CSV | `data_bet_population_initialization` | Output of the traffic preprocessing step. The first column is read as the index. `origin_region`, `destination_region`, `num_tours_total`, `num_tours_loaded`, `passes_simarea`, `origin_location_lon`, `origin_location_lat`, `destination_location_lon`, `destination_location_lat`, `distance_before_area_entry`, `distance_after_area_exit`, `route_length_in_area` (distances in m) |
+| Departure time distribution | CSV | `data_bet_start_time_distribution` | `hour`, `p` (weight of the hour, normalized on reading) |
+| Payload distribution | CSV | `data_bet_payload_distribution` | `Streckenlaenge` (distance band in km as text: `0 bis 50`, `51 bis 100`, ..., the last one `1001 und mehr`), `Entfernungsstufe` (integer id of the band), `Durchschnittliche Payload pro Lastfahrt [t]` (mean payload of a loaded tour in t) |
+| Average velocity distribution | CSV | `data_bet_velocity_avg_distribution` | `interval_left`, `interval_right` (bounds of the tour-length bin in m), `avg_speed_kmh` |
+| Acceleration distribution | CSV | `data_bet_acceleration_distribution` | The file must exist, its columns are not used in this step (see the simulation inputs below) |
+| State borders | GeoJSON | `state_borders` | `ISO3166-2` and the geometry |
+| NUTS3 regions | GeoJSON | `nuts_regions` | `LEVL_CODE` |
 
 **Output**: `bet_list` (parquet), one row per truck with the columns `agent_id`, `start_time`, `origin_location`, `destination_location`, `distance_before_entry`, `distance_after_exit`, `route_segments`, `distance_to_destination`, `velocity_avg`, `payload`. In a multi-day run the same list is used for every day.
 
@@ -734,11 +734,15 @@ Processing details:
 
 Agents receive all data through the orchestrator and do not read files directly. `src/main.py` loads the following roster files at startup:
 
-| File | Format | Config key |
-|---|---|---|
-| CPO roster | Parquet | `cpo_list` |
-| Parking-lot roster (only if `enable_parkings`) | Parquet | `parking_list` |
-| BET roster (all days) | Parquet | `bet_list` - reloaded and re-sampled/shifted for each additional day in multi-day runs, no separate next-day file needed |
+| File | Format | Config key | Required columns / content |
+|---|---|---|---|
+| CPO roster | Parquet | `cpo_list` | `location`, `site_power_max`, `charging_power_max`, `eigenverbrauchskurve`, `n_queue_spots`, `n_parking_spots`, `additional_services`, `current_available_power_site`, `waiting_time_approx`, `status`, `charge_points` (existing `[CCS, MCS, LPC]` charge points). The agents are numbered by row order |
+| Parking-lot roster (only if `enable_parkings`) | Parquet | `parking_list` | `location`, `n_parking_spots` |
+| BET roster (all days) | Parquet | `bet_list` - reloaded and re-sampled/shifted for each additional day in multi-day runs, no separate next-day file needed | `agent_id`, `start_time`, `origin_location`, `destination_location`, `distance_before_entry`, `distance_after_exit`, `route_segments`, `distance_to_destination`, `velocity_avg`, `payload` (see the BET preprocessing output above) |
+| C-rate curve | CSV | `data_battery_c_rate_curve` | Only for electric profiles. `soc` as first column, then the C-rate of `c_rate_derating: 'c_rate_is'` as second and the one of `'c_rate_2035'` as third column. The two C-rate columns are read by position |
+| Acceleration distribution | CSV | `data_bet_acceleration_distribution` | Only with `bet_vehicle_model: 'longitudinal_acc'`. `speed_bin` (text `[low, high)`), `avg_acc_pos`, `avg_acc_neg` |
+| OCV curve of the cell | CSV | `ocv_charge` in the battery profile | `soc` as first column, the cell OCV in V as second column (read by position). The discharge calculation uses the same curve, the file under `ocv_discharge` is not read |
+| Internal resistance of the cell | CSV | `resistance_internal` in the battery profile | `soc` as first column, the charging resistance as second and the discharging resistance as third column (read by position) |
 
 Vehicle and battery profiles:
 
