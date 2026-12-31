@@ -921,7 +921,7 @@ The 12 `w_*` weights (`w_soc_deficit`, `w_soc_risk`, `w_soc_early`, `w_queue_tim
 | Parameter | Default | Description |
 |---|---|---|
 | `ccs_power_max` / `mcs_power_max` / `lpc_power_max` | `400.0` / `1000.0` / `100.0` | Max charger power per type [kW]. |
-| `power_factor_ccs/mcs/lpc/site` | `0.99` each | Power factors used when deriving CP counts and site power. |
+| `power_factor_ccs/mcs/lpc` | `0.99` each | Power factors used when deriving CP counts. |
 | `share_mcs_cp` / `share_ccs_cp` / `share_lpc_cp` | `0.80` / `0.05` / `0.15` | Charge-point type mix per site (used unless `status == 'operating'`). |
 | `share_charger_oversupply_ccs/mcs/lpc` | `1.0` each | Oversupply factor: # CPs relative to `site_power / power_max`. |
 | `enable_fill_power_with_chargers` | `True` | Size the chargers of non-`'operating'` sites by fitting whole chargers into the power budget of each type and spending the pooled leftover power on further chargers, highest power first. `False` rounds up the count of each type on its own. |
