@@ -45,7 +45,7 @@ The dependencies are pinned in `pyproject.toml`.
 
 ## 2. Get the data
 
-The data is published on Zenodo: <https://doi.org/10.5281/zenodo.25795782>. None of it is part of the repository. Of this folder, only this README is tracked in git, so all subfolders, including `battery_properties/`, come from the archive.
+The data is published on Zenodo: <https://doi.org/10.5281/zenodo.25795782>. None of it is part of the repository.
 
 1. Download the archive `truccs_illustrative_example.zip` (about 1.2 GB) from the Zenodo record, or from the command line:
 
