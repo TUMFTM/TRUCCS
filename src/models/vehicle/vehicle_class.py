@@ -32,9 +32,6 @@ class VehicleClass:
     number_battery_packs: Optional[int] = None
     powertrain_type: Optional[str] = None  # 'electric' or 'ice'
     # battery_profile: Optional[str] = None
-    # cccv_ccs: Optional[Tuple[float]] = None
-    # cccv_mcs: Optional[Tuple[float]] = None
-    # cccv_lpc: Optional[Tuple[float]] = None
     acceleration_distribution: Optional[Tuple[float]] = None
     charging_curve: Optional[Tuple[Callable[[float], float], Callable[[float], float], Callable[[float], float]]] = None  # C-rate vs. SOC, indexed by ChargerType.value (ccs, mcs, lpc)
     # Raw data backing charging_curve's closures, indexed the same way (by ChargerType.value for

@@ -5,8 +5,6 @@ name: "MAN eTGX"
 c_w: 0.6          # 0.55
 # Rolling resistance - Earl et al. 2023 and Delgado et al. 2017
 c_rr: 0.0055
-# Dynamic wheel radius [m] - Wolff et al.:
-r_dyn: 0.4465
 # Vehicle max mass [kg]:  4x2: 42t, 6x2: 44t
 vehicle_mass_max: 42000
 # Rotational mass factor - Fahrzeugdynamik Breuer 2015:
@@ -15,8 +13,6 @@ rotational_mass_factor: 1.09
 vehicle_mass_empty: 5850 #10340
 # Trailer mass without load [kg]:
 trailer_mass_empty: 6350
-# Gear ratio -  - Schneider et al.:
-vehicle_gear_ratio: 4
 # Vehicle height [m] - Earl et al.:
 vehicle_height: 4
 # Vehicle width [m] - Earl et al.:
@@ -35,22 +31,11 @@ velocity_max: 80
 power_em_continuous: 400
 # Peak power of electric machine [kW]: (Mercedes eActros 600 - https://www.mercedes-benz-trucks.com/de/de/trucks/eactros-600.html#eactros600_technical-data)
 power_em_max: 600
-# Maximum torque electric machine [Nm]:
-torque_max: 1250
-# Maximum brake force at wheel[N] - Zähringer et al. 2022:
-force_break_max: 22500
 
 # Consunmption parametrization depending on GVW (linear correlation):
 consumption_zero_mass: 0.851556816              # [kWh/km]
 consumption_slope_mass: 0.00001535221           # [kWh/km/kg]
 consumption_urban_factor: 0.666666666666666667
-
-# Efficiency power electronics
-efficiency_pe: 0.98
-# Efficiency electric machine inclusive power electronics (inverter, electric machine, transmission) - Rosenberger et al. 2025: & Wolff et al.:
-efficiency_em: 0.95   # Kennfeld schauen
-# Efficiency gears - Wolff et al.:
-efficiency_gear: 0.97
 
 # Powertrain type: 'electric' or 'ice'
 powertrain_type: 'electric'
