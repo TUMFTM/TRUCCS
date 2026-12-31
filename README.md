@@ -15,7 +15,7 @@ Department of Mobility Systems Engineering<br>
 TUM School of Engineering and Design<br>
 Technical University of Munich<br>
 <a href="mailto:niclas.klein@tum.de">niclas.klein@tum.de</a><br>
-May 13th, 2026
+December 31st, 2026
 
 <h4>Contributors</h4>
 Fabian Bussieweke, M.Sc. - Research associate 
